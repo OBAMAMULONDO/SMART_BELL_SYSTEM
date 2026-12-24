@@ -15,7 +15,7 @@ export function DaysModal({ days, onClose, onSave }: Props) {
   return (
     <BuilderModal title="Customize Days" onClose={onClose} footer={
       <>
-        <button type="button" className="btn btn-primary" disabled={!selected.length} onClick={() => onSave(selected.map((d) => ({ id: `day-${d}`, dayOfWeek: d, label: DAY_NAMES[d - 1], enabled: true })))}>Save days</button>
+        <button type="button" className="btn btn-primary" disabled={!selected.length} onClick={() => onSave(selected.map((d) => ({ ...(days.find((x) => x.dayOfWeek === d) || { id: `day-${d}` }), dayOfWeek: d, label: DAY_NAMES[d - 1], enabled: true })))}>Save days</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </>
     }>

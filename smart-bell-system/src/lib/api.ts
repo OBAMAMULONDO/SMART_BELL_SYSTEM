@@ -22,6 +22,19 @@ export interface Schedule {
 }
 
 import type { Conflict, PreviewResult, Timetable, TimetableMode } from './timetable'
+import type {
+  AvailabilityRow,
+  Conflict as SConflict,
+  Progress,
+  Qualification,
+  Requirement,
+  RoomMatch,
+  SlotEvaluation,
+  Subject,
+  Teacher,
+  TeacherMatch,
+  Workspace,
+} from './scheduling'
 
 export interface AuthUser {
   id: string
@@ -114,4 +127,47 @@ export const api = {
     request<{ timetable: Timetable }>(`/api/timetables/${id}/draft`, { method: 'POST' }),
   deleteTimetable: (id: string) =>
     request<{ ok: boolean }>(`/api/timetables/${id}`, { method: 'DELETE' }),
+  getWorkspace: () =>
+    request<{ workspace: Workspace; conflicts: SConflict[]; progress: Progress; valid: boolean }>('/api/timetables/workspace'),
+  calculateWorkspace: (workspace: Workspace) =>
+    request<{ workspace: Workspace; changes: { type: string; id: string; name: string; before: string; after: string }[] }>('/api/timetables/workspace/calculate', {
+      method: 'POST', body: JSON.stringify({ workspace }),
+    }),
+  saveWorkspace: (payload: Partial<Workspace> & { expectedVersion?: number }) =>
+    request<{ workspace: Workspace; conflicts: SConflict[]; progress: Progress }>('/api/timetables/workspace', {
+      method: 'PUT', body: JSON.stringify(payload),
+    }),
+  validateWorkspace: (payload: Record<string, unknown>) =>
+    request<SConflict[] | { allowed: boolean; severity: string; conflicts: SConflict[] } | { valid: boolean; blocking: SConflict[]; conflicts: SConflict[]; progress: Progress }>('/api/timetables/workspace/validate', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  evaluateSlots: (payload: { activityId: string; occurrenceId?: string; teacherId?: string | null; roomId?: string | null; workspace?: Record<string, unknown> }) =>
+    request<{ slots: Record<string, SlotEvaluation> }>('/api/timetables/workspace/evaluate', {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  getMatches: (params: { subjectId?: string | null; classId?: string; dayId: string; startPeriodId: string; duration?: number; workspace?: Record<string, unknown> }) =>
+    request<{ teachers: TeacherMatch[]; rooms: RoomMatch[] }>('/api/timetables/workspace/matches', {
+      method: 'POST', body: JSON.stringify(params),
+    }),
+  getAvailability: (teacherId: string) =>
+    request<{ matrix: AvailabilityRow[]; workload: Progress['teacherWorkload'] }>(`/api/timetables/workspace/availability?teacherId=${encodeURIComponent(teacherId)}`),
+  getProgress: () => request<Progress>('/api/timetables/workspace/progress'),
+  publishWorkspace: (expectedVersion?: number) =>
+    request<{ workspace: Workspace; conflicts: SConflict[] }>('/api/timetables/workspace/publish', { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
+  draftWorkspace: (expectedVersion?: number) =>
+    request<{ workspace: Workspace }>('/api/timetables/workspace/draft', { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
+  saveSubject: (body: Partial<Subject>) =>
+    request<{ subject: Subject }>(body._id ? `/api/timetables/subjects/${body._id}` : '/api/timetables/subjects', {
+      method: body._id ? 'PUT' : 'POST', body: JSON.stringify(body),
+    }),
+  deleteSubject: (id: string) =>
+    request<{ ok?: boolean; deactivated?: boolean; usage?: Record<string, number>; subject?: Subject }>(`/api/timetables/subjects/${id}`, { method: 'DELETE' }),
+  saveTeacher: (body: Partial<Teacher> & { qualifications?: string[] }) =>
+    request<{ teacher: Teacher; qualifications: Qualification[] }>(body._id ? `/api/timetables/teachers/${body._id}` : '/api/timetables/teachers', {
+      method: body._id ? 'PUT' : 'POST', body: JSON.stringify(body),
+    }),
+  saveRequirements: (classId: string, requirements: Partial<Requirement>[]) =>
+    request<{ requirements: Requirement[] }>(`/api/timetables/requirements/${encodeURIComponent(classId)}`, {
+      method: 'PUT', body: JSON.stringify({ requirements }),
+    }),
 }

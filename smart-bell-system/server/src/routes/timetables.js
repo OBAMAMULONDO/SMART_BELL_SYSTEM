@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { store } from '../services/store.js';
+import { posthog } from '../config/posthog.js';
 import { createTimetable, prepareTimetable } from '../services/timetableEngine.js';
 
 export const timetableRouter = Router();
@@ -44,6 +45,7 @@ timetableRouter.post('/timetables', async (req, res) => {
   if (!base.name) return res.status(400).json({ error: 'Timetable name is required' });
   const { timetable, conflicts } = prepareTimetable(base);
   const saved = await store.saveTimetable(timetable);
+  posthog?.capture({ event: 'timetable_created', properties: { timetable_id: String(saved?._id), mode: saved?.mode, conflict_count: conflicts.length } });
   res.status(201).json({ timetable: saved, conflicts });
 });
 
@@ -77,6 +79,7 @@ timetableRouter.post('/timetables/:id/publish', async (req, res) => {
     version: Number(existing.version || 1) + 1,
     publishedAt: new Date(),
   });
+  posthog?.capture({ event: 'timetable_published', properties: { timetable_id: String(saved?._id), version: saved?.version } });
   res.json({ timetable: saved, conflicts: [] });
 });
 
@@ -94,11 +97,13 @@ timetableRouter.post('/timetables/:id/draft', async (req, res) => {
     updatedAt: new Date(),
   };
   const saved = await store.saveTimetable(draft);
+  posthog?.capture({ event: 'timetable_draft_created', properties: { source_timetable_id: String(existing._id), timetable_id: String(saved?._id) } });
   res.status(201).json({ timetable: saved });
 });
 
 timetableRouter.delete('/timetables/:id', async (req, res) => {
   const removed = await store.deleteTimetable(req.user.tenantId, req.params.id);
   if (!removed) return res.status(404).json({ error: 'Timetable not found' });
+  posthog?.capture({ event: 'timetable_deleted', properties: { timetable_id: String(req.params.id) } });
   res.json({ ok: true });
 });

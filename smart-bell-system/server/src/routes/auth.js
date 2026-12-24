@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
+import { posthog } from '../config/posthog.js';
 import { createSession, deleteSession, getSession, setSessionCookie } from '../middleware/auth.js';
 import { store } from '../services/store.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
@@ -68,6 +69,21 @@ function sessionFromUser(user) {
     providerId: user.providerId,
     email: user.email,
   };
+}
+
+// Link the stable user id to its person profile; PII goes on the person, not on events.
+function identifyUser(session) {
+  if (!posthog || !session?.userId) return;
+  posthog.identify({
+    distinctId: String(session.userId),
+    properties: {
+      email: session.email,
+      name: session.name,
+      role: session.role,
+      provider: session.provider,
+      tenant_id: session.tenantId,
+    },
+  });
 }
 
 function publicUser(session) {
@@ -139,8 +155,11 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
     const user = cfg.mapUser(profile);
     if (!user.providerId || !user.email) throw new Error('oauth_profile_incomplete');
     const saved = await store.upsertUser(user);
-    const sessionToken = createSession(sessionFromUser(saved));
+    const oauthSession = sessionFromUser(saved);
+    const sessionToken = createSession(oauthSession);
     setSessionCookie(res, sessionToken);
+    identifyUser(oauthSession);
+    posthog?.capture({ distinctId: oauthSession.userId, event: 'user_logged_in', properties: { provider } });
     stateStore.delete(String(state));
     return res.redirect(new URL(next, env.appBaseUrl).toString());
   } catch (e) {
@@ -170,6 +189,8 @@ authRouter.post('/auth/register', emailLimiter, async (req, res) => {
   if (!saved) return res.status(409).json({ error: 'An account with this email already exists' });
   const session = sessionFromUser(saved);
   setSessionCookie(res, createSession(session));
+  identifyUser(session);
+  posthog?.capture({ distinctId: session.userId, event: 'user_signed_up', properties: { provider: 'local' } });
   res.status(201).json({ user: publicUser(session), ok: true });
 });
 
@@ -183,6 +204,8 @@ authRouter.post('/auth/login', emailLimiter, async (req, res) => {
   }
   const session = sessionFromUser(user);
   setSessionCookie(res, createSession(session));
+  identifyUser(session);
+  posthog?.capture({ distinctId: session.userId, event: 'user_logged_in', properties: { provider: 'local' } });
   res.json({ user: publicUser(session), ok: true });
 });
 

@@ -25,8 +25,8 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 
 ## 4. Core Architectural Decisions
 
-1. **Assignment-based, not teacher-based:** `TimetableAssignment` links `classId + subjectId + teacherId + roomId + periodId + date/dayOfWeek` (`ARCHITECTURE.md` §4.11). Store IDs, not duplicated names.
-2. **One shared validation engine** for drag preview, assignment writes, substitutions, and publishing. Never create a second scheduling engine.
+1. **Occurrence-based, one central store:** `Timetable.occurrences` is the single source of truth; class/teacher/room resource views are generated from the same occurrences. `Activity` combines `classId + subjectId + teacherId + roomId + length + quantity`; `length` = consecutive periods per occurrence, `quantity` = weekly occurrences, required periods = `length × quantity`. Store stable IDs, not duplicated names.
+2. **One shared validation engine** (`server/src/services/schedulingEngine.js`) for drag preview, candidate placement, full workspace validation, matches, availability, progress, and publishing. Never create a second scheduling engine.
 3. **Server-authoritative RBAC** with `tenantId` scoping on every query.
 4. **Immutable publications & version snapshots**; editing published data creates a new draft version.
 5. **JSON-safe in-memory fallback** when `MONGODB_URI` is unset (`dbMode: 'memory'`), MongoDB otherwise.
@@ -35,12 +35,15 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 
 ## 5. Scheduling Business Rules (Must Never Break)
 
-- No teacher double-booking at the same `(date, periodId)`.
-- No room double-booking at the same `(date, periodId)`.
-- Teacher must be qualified for the subject and available.
-- Room must support lesson type (labs require `laboratory`) and capacity.
-- Class cannot have two simultaneous lessons; assignments respect period boundaries and never overlap breaks.
-- Breaks are full-width rows, never ordinary assignments.
+- Global validation across ALL saved and unsaved class timetables; never check one class in isolation.
+- No teacher, class, or room double-booking on overlapping slots.
+- Teacher must be qualified for the subject (many-to-many `TeacherSubjectQualification`), active, and available for the day/period.
+- Breaks are full-width rows, never ordinary occurrences; multi-period occurrences must be consecutive and cannot span breaks or day boundaries.
+- Hard blocking codes: `BREAK_BOUNDARY`, `INVALID_DAY`, `INVALID_CLASS`, `INVALID_ACTIVITY`, `INVALID_SUBJECT`, `SUBJECT_INACTIVE`, `SUBJECT_CURRICULUM_MISMATCH`, `INVALID_TEACHER`, `TEACHER_INACTIVE`, `TEACHER_NOT_QUALIFIED`, `INVALID_ROOM`, `ROOM_INACTIVE`, `TEACHER_UNAVAILABLE_DAY`, `TEACHER_UNAVAILABLE_PERIOD`, `CLASS_DOUBLE_BOOKING`, `TEACHER_DOUBLE_BOOKING`, `ROOM_DOUBLE_BOOKING`, `QUANTITY_EXCEEDED`.
+- Soft constraint warnings allow explicit authorized overrides with audit fields (`qualificationOverride`, `workloadOverride`, `subjectArchiveOverride`, `reason`, `actor`): `QUALIFICATION_OVERRIDE`, `TEACHER_MAX_DAILY`, `TEACHER_MAX_WEEKLY`, `TEACHER_PREFERRED_PERIOD`, `TEACHER_CONSECUTIVE_LOAD`, `REQUIRED_QUANTITY_EXCEEDED`.
+- Subject flexibility: name required; code/abbreviation/curriculum/category/level/description/color/metadata optional; no hardcoded TVET/REB lists; no globally unique subject-name constraint; institution-scoped/curriculum-aware; prefer deactivation/archival if subject in use.
+- Synthetic matching probes use `activityId.startsWith('__')` to skip `INVALID_ACTIVITY`.
+- `calculateProgress` uses `required = quantity * length` and exposes `length`, `requiredOccurrences`, `required`, `scheduled`, `remaining`, `percent`, `requirements`, `teacherWorkload`.
 - Never publish an invalid timetable; never hardcode KPI values when real data exists.
 
 ## 6. Naming Conventions & Component Organization
@@ -52,13 +55,14 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 
 ## 7. Current Implementation Status (Verified — Do Not Overstate)
 
-**Working today (branch `feature/timetable-builder`, from `feature/review` commit `e186702`; backend slice commit `8f1aece`):**
+**Working today (branch `feature/timetable-builder`, from `feature/review` commit `e186702`; backend slice commit `8f1aece`; centralized scheduling work uncommitted):**
 - React 19 + Vite 8 + TypeScript + Tailwind v4 frontend with `src/design/{tokens.css,themes.ts,motion.ts}` and `src/ui/` folder ownership; light/dark theme toggle (including collapsed-sidebar label fix); Gemini-style fixed collapsible sidebar + mobile drawer + user chip/sign out; `DemoPage` (no data, data-entry redirects to `/login`); `LoginPage` with real flat Google mark, Gmail-only OAuth button, email/password login + create-account toggle; legacy `TimetableBoard` with HTML5 DnD preview/drop tooltip, metrics, filters, break popover, auto-calc toast; `HelpDrawer` AI diff card; `EditPeriodModal`, `States`, `SettingsPage`, `StatusPage`; `xlsx` Excel import, `driver.js` tour, `gsap` motion, `sweetalert2` confirmations.
-- **Standalone Timetable Builder on `/builder` (authenticated primary route):** `src/ui/builder/` (`TimetableBuilder`, `TimetableGrid`, modals, `ConflictPanel`, `PreviewModal`, `RecalcPreviewModal`), `src/lib/timetable.ts`, `src/lib/api.ts`, `@hello-pangea/dnd@^18.0.1`, Builder CSS in `src/App.css`. Create/select/delete timetables; mode switching; days/periods/breaks/entries CRUD; `@hello-pangea/dnd` drag for entries, breaks, and period reorder; floating drag preview, dashed green drop indicators, disabled invalid destinations; debounced server preview + conflict highlights; recalculation preview before significant auto-calc changes; save draft, preview, publish, create draft from published.
-- Express backend with local MongoDB (`dbMode: mongo` verified via `npm run smoke`) + memory fallback; strict `requireAuth` (401 without session, no dev bypass); `scrypt` email/password register/login with `20 req/min` limiter; Gmail OAuth start/callback with HttpOnly `sb_session` cookie and safe redirect allowlist (redirects to `/login?error=oauth_not_configured` when creds blank); legacy `default_periods` + `day_overrides` schedule API, `/api/today`, `/api/status`; AES-256-GCM BYOK MCP with scoped tools, `20 req/min` tenant rate limit, audit logs, mock fallback; **Timetable Builder API** (`server/src/routes/timetables.js`) with `server/src/models/Timetable.js`, `server/src/services/timetableEngine.js` (single authoritative calculation/validation engine), and Mongo/memory store methods.
-- Verification commands: `cd smart-bell-system && npm run lint && npm run build` and `cd smart-bell-system/server && npm run smoke` (all pass; build emits a >500 kB chunk warning).
+- **Centralized Scheduling Workspace on `/builder` (authenticated primary route):** `src/ui/builder/SchedulingWorkspace.tsx` mounts instead of legacy `TimetableBuilder.tsx`; `WorkspaceGrid`, `ActivityPanel`, `PropertiesPanel`, `BottomInfo`, `ResourceModals`, `BuilderModal`, reused `DaysModal`/`PeriodModal`/`PeriodsManagerModal`/`BreakModal`/`ReorderPeriodsModal`; `src/lib/scheduling.ts`, `src/lib/api.ts`, `@hello-pangea/dnd@^18.0.1`, `.sched-*` CSS in `src/App.css`. Top toolbar, activities panel, main grid (days columns, periods rows, breaks, drag-drop), properties panel, bottom Progress/Validation/Availability tabs; class/teacher/room perspectives; stable-ID days/periods/breaks; lightweight in-builder Subject/Teacher/Class/Room/Curriculum/Activity CRUD and subject deletion; undo/redo, optimistic-concurrency save, draft/publish, disabled Future/automatic placeholder.
+- **Centralized scheduling engine & API:** `server/src/services/schedulingEngine.js` (`normalizeWorkspace`, `validateCandidate`, `evaluateSlots`, `rankTeachers`, `rankRooms`, `validateWorkspace`, `calculateProgress`, `availabilityMatrix`, `resourceView`, `prepareWorkspace`, `ACTIVITY_COLORS`), `server/src/models/Timetable.js` extended with `curricula`, `classes`, `rooms`, `activities`, `occurrences` (legacy `entries` kept), `server/src/models/Scheduling.js` (`Subject`, `Teacher`, `TeacherSubjectQualification`, `ClassSubjectRequirement`), `server/src/routes/scheduling.js`, `server/src/services/store.js`. Routes include `GET/PUT /api/timetables/workspace`, `POST /api/timetables/workspace/{calculate,validate,evaluate,publish,draft,matches}`, `GET /api/timetables/workspace/{matches,availability,progress,view}`, and subject/teacher/qualification/requirement endpoints. `snapshotWorkspace` merges unsaved local `body.workspace` into validation/evaluation/matches so drag preview and placement see unsaved resources/activities.
+- Express backend with local MongoDB (`dbMode: mongo` verified via `npm run smoke`) + memory fallback; strict `requireAuth` (401 without session, no dev bypass); `scrypt` email/password register/login with `20 req/min` limiter; Gmail OAuth start/callback with HttpOnly `sb_session` cookie and safe redirect allowlist (redirects to `/login?error=oauth_not_configured` when creds blank); legacy `default_periods` + `day_overrides` schedule API, `/api/today`, `/api/status`; AES-256-GCM BYOK MCP with scoped tools, `20 req/min` tenant rate limit, audit logs, mock fallback; legacy standalone Builder API (`server/src/routes/timetables.js`, `server/src/services/timetableEngine.js`) kept intact.
+- Verification: `npm run lint && npm run build && (cd server && npm run smoke) && (cd server && npm run test:scheduling)` passes; `server/src/scheduling.test.js` covers 17 checks in memory and Mongo; browser E2E `check.mjs` (create resources/activity, place, save, publish), `check2.mjs` (activity DnD validation, occupied rejection, availability), `check3.mjs` (break crossing and quantity exceeded) pass with `errors []`. Build emits a >500 kB chunk warning.
 
-**Documented but NOT implemented (target system):** Classes, Subjects, Teachers, Rooms, normalized `TimetableAssignment`, teacher/room availability and substitution engine, reports, Excel/CSV/Lantiv import/export, full 5-role RBAC, immutable `TimetableVersion` snapshots/audit logs, legacy `TimetableBoard` migration to `@hello-pangea/dnd`.
+**Documented but NOT implemented (target system):** Full separate Classes/Subjects/Teachers/Rooms modules, normalized `TimetableAssignment` and substitution engine, reports, Excel/CSV/Lantiv import/export, full 5-role RBAC, immutable `TimetableVersion` snapshots/audit logs, legacy `TimetableBoard` migration.
 
 ## 8. Completed Milestones
 
@@ -70,6 +74,7 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 6. Complete documentation blueprint (this file set) for the assignment-based target system.
 7. Strict auth gate + Gmail-only login + email/password registration (`e186702`).
 8. Standalone Timetable Builder backend engine/API/persistence (`8f1aece`) and frontend Builder on `/builder`.
+9. Centralized occurrence-based scheduling workspace: `schedulingEngine.js`, `scheduling.js` routes, `Scheduling.js` models, `SchedulingWorkspace.tsx`, snapshot-aware validation/evaluation/matches, DnD placement, resource modals, browser E2E checks.
 
 ## 9. Known Limitations / Conflicts Discovered
 
@@ -82,12 +87,14 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 - Legacy `TimetableBoard` DnD still shows notices; moving legacy assignments does not yet persist to backend. The new `/builder` DnD does persist via `/api/timetables`.
 - `@hello-pangea/dnd` install reported `1 high severity vulnerability` in `npm audit`; not yet investigated.
 - Published Timetable Builder records are immutable; editing creates a new draft instead of an immutable `TimetableVersion` snapshot with audit log.
+- In-memory fallback `store.js` shares one `mem` object across tenants (`tenantId: "default-tenant"`), so sequential tests with published workspaces can leak across users in memory mode; MongoDB mode is tenant-scoped.
+- Period/break/day config modals call `POST /api/timetables/workspace/calculate` after changes; `Automatic (Future)` placeholder is intentionally disabled.
 
 ## 10. Pending Milestones (Recommended Order)
 
-1. **Current slice complete:** standalone Timetable Builder on `/builder` (periods/breaks/entries, DnD, server calculation/validation, draft/publish). Do **not** start future entity modules, AI, Excel import, or OAuth changes inside this slice.
-2. Normalized Mongoose models + store abstraction for `Class`, `Subject`, `Teacher`, `Room`, `TimetableAssignment`; extend `timetableEngine.js` with availability/qualification/capacity validation.
-3. Assignment drag-and-drop into cells + substitution engine with orange treatment and audit logs.
+1. **Current slice complete:** centralized occurrence-based Timetable Builder on `/builder` (activities, resources, global validation, DnD, draft/publish). Do **not** start separate entity modules, substitutions, AI, Excel import, or OAuth changes inside this slice.
+2. Full separate `Class`/`Subject`/`Teacher`/`Room` management modules, immutable `TimetableVersion` snapshots, audit logs, and persistent sessions.
+3. Substitution engine with orange treatment and audit logs.
 4. Immutable `TimetableVersion` snapshots + reports; migrate legacy `TimetableBoard` to `@hello-pangea/dnd` and exact screenshot replication (11 nav items, 5 KPIs, Mon–Sat grid, bottom summary).
 5. Full 5-role RBAC/auth hardening, then future AI/MCP expansion and import/export.
 

@@ -5,6 +5,13 @@ import { AiIntegration } from '../models/AiIntegration.js';
 import { AiUsageBucket, AiActionAuditLog } from '../models/AiAudit.js';
 import { User } from '../models/User.js';
 import { Timetable } from '../models/Timetable.js';
+import { Subject, Teacher, TeacherSubjectQualification, ClassSubjectRequirement } from '../models/Scheduling.js';
+import { TimetableVersion } from '../models/TimetableVersion.js';
+import { BellState } from '../models/BellState.js';
+import { AuditEvent } from '../models/AuditEvent.js';
+import { IdempotencyKey } from '../models/IdempotencyKey.js';
+import { createTimetable, calculateTimes } from './timetableEngine.js';
+import { normalizeWorkspace } from './schedulingEngine.js';
 
 const mem = {
   defaults: [],
@@ -14,6 +21,14 @@ const mem = {
   usage: [],
   audit: [],
   timetables: [],
+  versions: [],
+  bellStates: [],
+  auditEvents: [],
+  idempotency: [],
+  subjects: [],
+  teachers: [],
+  qualifications: [],
+  requirements: [],
 };
 
 const key = (o) => JSON.stringify(o);
@@ -134,6 +149,144 @@ export const store = {
     mem.timetables = mem.timetables.filter((t) => !(t.tenantId === tenantId && String(t._id) === String(id)));
     return mem.timetables.length < before;
   },
+  async listSubjects(tenantId) {
+    if (dbMode === 'mongo') return Subject.find({ tenantId }).sort({ createdAt: 1 }).lean();
+    return mem.subjects.filter((s) => s.tenantId === tenantId);
+  },
+  async getSubject(tenantId, id) {
+    if (dbMode === 'mongo') return Subject.findOne({ tenantId, _id: id }).lean().catch(() => null);
+    return mem.subjects.find((s) => s.tenantId === tenantId && String(s._id) === String(id)) || null;
+  },
+  async saveSubject(tenantId, data) {
+    if (dbMode === 'mongo') {
+      const id = data._id || `subj-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      return Subject.findOneAndUpdate({ tenantId, _id: id }, { $set: { tenantId, ...data, _id: id } }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
+    }
+    const id = String(data._id || `subj-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const value = { ...data, _id: id, tenantId, updatedAt: new Date().toISOString() };
+    upsert(mem.subjects, (s) => String(s._id) === id, value);
+    return value;
+  },
+  async deleteSubject(tenantId, id) {
+    if (dbMode === 'mongo') return (await Subject.deleteOne({ tenantId, _id: id })).deletedCount > 0;
+    const before = mem.subjects.length;
+    mem.subjects = mem.subjects.filter((s) => !(s.tenantId === tenantId && String(s._id) === String(id)));
+    return mem.subjects.length < before;
+  },
+  async listTeachers(tenantId) {
+    if (dbMode === 'mongo') return Teacher.find({ tenantId }).sort({ fullName: 1 }).lean();
+    return mem.teachers.filter((t) => t.tenantId === tenantId);
+  },
+  async getTeacher(tenantId, id) {
+    if (dbMode === 'mongo') return Teacher.findOne({ tenantId, _id: id }).lean().catch(() => null);
+    return mem.teachers.find((t) => t.tenantId === tenantId && String(t._id) === String(id)) || null;
+  },
+  async saveTeacher(tenantId, data) {
+    if (dbMode === 'mongo') {
+      const id = data._id || `tchr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      return Teacher.findOneAndUpdate({ tenantId, _id: id }, { $set: { tenantId, ...data, _id: id } }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
+    }
+    const id = String(data._id || `tchr-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const value = { ...data, _id: id, tenantId, updatedAt: new Date().toISOString() };
+    upsert(mem.teachers, (t) => String(t._id) === id, value);
+    return value;
+  },
+  async listQualifications(tenantId) {
+    if (dbMode === 'mongo') return TeacherSubjectQualification.find({ tenantId }).lean();
+    return mem.qualifications.filter((q) => q.tenantId === tenantId);
+  },
+  async setTeacherQualifications(tenantId, teacherId, entries) {
+    const clean = [];
+    const seen = new Set();
+    for (const e of entries || []) {
+      const subjectId = String(e.subjectId || e);
+      if (!subjectId || seen.has(subjectId)) continue;
+      seen.add(subjectId);
+      clean.push({ _id: e._id || `qual-${Date.now()}-${seen.size}-${Math.random().toString(36).slice(2, 8)}`, tenantId, teacherId: String(teacherId), subjectId, qualificationLevel: String(e.qualificationLevel || ''), status: e.status === 'inactive' ? 'inactive' : 'active', notes: String(e.notes || '') });
+    }
+    if (dbMode === 'mongo') {
+      await TeacherSubjectQualification.deleteMany({ tenantId, teacherId });
+      if (clean.length) await TeacherSubjectQualification.insertMany(clean);
+      return this.listQualifications(tenantId);
+    }
+    mem.qualifications = mem.qualifications.filter((q) => !(q.tenantId === tenantId && String(q.teacherId) === String(teacherId)));
+    mem.qualifications.push(...clean.map((q, i) => ({ ...q, _id: `qual-${Date.now()}-${i}-${Math.random().toString(36).slice(2)}` })));
+    return this.listQualifications(tenantId);
+  },
+  async listRequirements(tenantId) {
+    if (dbMode === 'mongo') return ClassSubjectRequirement.find({ tenantId }).lean();
+    return mem.requirements.filter((r) => r.tenantId === tenantId);
+  },
+  async setClassRequirements(tenantId, classId, entries) {
+    const clean = [];
+    const seen = new Set();
+    for (const e of entries || []) {
+      const subjectId = String(e.subjectId || '');
+      if (!subjectId || seen.has(subjectId)) continue;
+      seen.add(subjectId);
+      clean.push({ _id: e._id || `req-${Date.now()}-${seen.size}-${Math.random().toString(36).slice(2, 8)}`, tenantId, classId: String(classId), subjectId, requiredPeriodsPerWeek: Math.max(0, Math.floor(Number(e.requiredPeriodsPerWeek) || 0)), preferredPeriodsPerWeek: e.preferredPeriodsPerWeek == null ? null : Math.max(0, Math.floor(Number(e.preferredPeriodsPerWeek) || 0)), isRequired: e.isRequired !== false });
+    }
+    if (dbMode === 'mongo') {
+      await ClassSubjectRequirement.deleteMany({ tenantId, classId });
+      if (clean.length) await ClassSubjectRequirement.insertMany(clean);
+      return this.listRequirements(tenantId);
+    }
+    mem.requirements = mem.requirements.filter((r) => !(r.tenantId === tenantId && String(r.classId) === String(classId)));
+    mem.requirements.push(...clean.map((r, i) => ({ ...r, _id: `req-${Date.now()}-${i}-${Math.random().toString(36).slice(2)}` })));
+    return this.listRequirements(tenantId);
+  },
+  async subjectUsage(tenantId, subjectId) {
+    const sid = String(subjectId);
+    const timetables = await this.listTimetables(tenantId);
+    const qualifications = await this.listQualifications(tenantId);
+    const requirements = await this.listRequirements(tenantId);
+    const activities = timetables.flatMap((t) => (t.activities || []).filter((a) => String(a.subjectId) === sid));
+    const occurrences = timetables.flatMap((t) => (t.occurrences || []).filter((o) => String(o.subjectId) === sid));
+    return {
+      activities: activities.length,
+      occurrences: occurrences.length,
+      qualifications: qualifications.filter((q) => String(q.subjectId) === sid).length,
+      requirements: requirements.filter((r) => String(r.subjectId) === sid).length,
+    };
+  },
+  async ensureWorkspace(tenantId) {
+    let tt = (await this.listTimetables(tenantId))[0];
+    if (!tt) {
+      const base = createTimetable(tenantId, { name: 'Main Timetable', academicPeriod: 'Term 1' });
+      base.periods = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `p${n}`, name: `Period ${n}`, startTime: '', endTime: '', durationMinutes: 40, enabled: true, order: n - 1 }));
+      base.breaks = [
+        { id: 'brk-morning', title: 'Morning Break', afterPeriodId: 'p3', startTime: '', endTime: '', durationMinutes: 15, autoAdjust: true },
+        { id: 'brk-lunch', title: 'Lunch Break', afterPeriodId: 'p5', startTime: '', endTime: '', durationMinutes: 45, autoAdjust: true },
+      ];
+      tt = calculateTimes(base).timetable;
+      tt = await this.saveTimetable(tt);
+    }
+    return tt;
+  },
+  async getWorkspace(tenantId) {
+    const tt = await this.ensureWorkspace(tenantId);
+    const [subjects, teachers, qualifications, requirements] = await Promise.all([
+      this.listSubjects(tenantId), this.listTeachers(tenantId), this.listQualifications(tenantId), this.listRequirements(tenantId),
+    ]);
+    return normalizeWorkspace({ ...tt, subjects, teachers, qualifications, requirements });
+  },
+  async saveWorkspace(tenantId, patch, expectedVersion) {
+    const current = await this.ensureWorkspace(tenantId);
+    const { subjects, teachers, qualifications, requirements, ...timetableFields } = patch || {};
+    const nextVersion = Number(current.version || 1) + 1;
+    const next = { ...current, ...timetableFields, _id: current._id, tenantId, version: nextVersion };
+    const calculated = calculateTimes(next).timetable;
+    if (dbMode === 'mongo') {
+      const filter = { tenantId, _id: current._id };
+      if (expectedVersion != null) filter.version = Number(expectedVersion);
+      const saved = await Timetable.findOneAndUpdate(filter, { $set: { ...calculated, updatedAt: new Date() } }, { new: true }).lean();
+      if (!saved) return { conflict: true, current };
+      return { conflict: false, workspace: await this.getWorkspace(tenantId), saved };
+    }
+    if (expectedVersion != null && Number(current.version) !== Number(expectedVersion)) return { conflict: true, current };
+    const saved = await this.saveTimetable(calculated);
+    return { conflict: false, workspace: await this.getWorkspace(tenantId), saved };
+  },
   async addAudit(entry) {
     if (dbMode === 'mongo') return (await AiActionAuditLog.create(entry)).toObject();
     const v = { id: String(mem.audit.length+1), createdAt: new Date().toISOString(), ...entry }; mem.audit.push(v); return v;
@@ -152,5 +305,81 @@ export const store = {
     if (existing) existing.requestCount += 1; else mem.usage.push({ tenantId,userId,windowStart,requestCount:1,toolCalls:0 });
     const doc = mem.usage.find(u=>u.tenantId===tenantId&&u.userId===userId&&String(u.windowStart)===String(windowStart));
     return { allowed: doc.requestCount <= limit, requestCount: doc.requestCount, limit, windowStart };
+  },
+  async listVersions(tenantId, timetableId = null) {
+    const filter = timetableId ? { tenantId, timetableId: String(timetableId) } : { tenantId };
+    if (dbMode === 'mongo') return TimetableVersion.find(filter).sort({ publishedAt: -1 }).lean();
+    return mem.versions.filter((v) => v.tenantId === tenantId && (!timetableId || String(v.timetableId) === String(timetableId)))
+      .sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)));
+  },
+  async getVersion(tenantId, id) {
+    if (dbMode === 'mongo') return TimetableVersion.findOne({ tenantId, _id: id }).lean().catch(() => null);
+    return mem.versions.find((v) => v.tenantId === tenantId && String(v._id) === String(id)) || null;
+  },
+  async getVersionByNumber(tenantId, timetableId, version) {
+    if (dbMode === 'mongo') return TimetableVersion.findOne({ tenantId, timetableId: String(timetableId), version: Number(version) }).lean();
+    return mem.versions.find((v) => v.tenantId === tenantId && String(v.timetableId) === String(timetableId) && Number(v.version) === Number(version)) || null;
+  },
+  async saveVersion(record) {
+    if (dbMode === 'mongo') return TimetableVersion.create(record).then((d) => d.toObject());
+    const value = { ...record, _id: record._id || `ver-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, createdAt: new Date().toISOString() };
+    if (mem.versions.some((v) => String(v._id) === String(value._id))) return null;
+    mem.versions.push(value);
+    return value;
+  },
+  async getBellState(tenantId) {
+    const empty = {
+      tenantId,
+      active: { timetableId: null, versionId: null, version: null, name: '', checksum: '', activatedAt: null, activatedBy: null },
+      device: { deviceId: 'SIM-ESP32-01', firmwareVersion: '0.1.0-dev', lastSyncChecksum: '', lastSyncVersion: null, lastSyncAt: null, pendingChecksum: '', pendingVersion: null, status: 'synced', rtcSync: true, retryCount: 0, lastError: '' },
+    };
+    if (dbMode === 'mongo') {
+      const doc = await BellState.findOne({ tenantId }).lean();
+      return doc ? { ...empty, ...doc, active: { ...empty.active, ...doc.active }, device: { ...empty.device, ...doc.device } } : empty;
+    }
+    const doc = mem.bellStates.find((b) => b.tenantId === tenantId);
+    return doc ? { ...empty, ...doc, active: { ...empty.active, ...doc.active }, device: { ...empty.device, ...doc.device } } : empty;
+  },
+  async saveBellState(tenantId, patch) {
+    const current = await this.getBellState(tenantId);
+    const value = {
+      ...current,
+      tenantId,
+      active: { ...current.active, ...(patch.active || {}) },
+      device: { ...current.device, ...(patch.device || {}) },
+      updatedAt: new Date().toISOString(),
+    };
+    if (dbMode === 'mongo') return BellState.findOneAndUpdate({ tenantId }, { $set: value }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
+    upsert(mem.bellStates, (b) => b.tenantId === tenantId, value);
+    return value;
+  },
+  async recordAudit(entry) {
+    const value = { actor: 'system', actorId: '', entityType: '', entityId: '', before: null, after: null, detail: {}, ...entry, createdAt: new Date().toISOString() };
+    if (dbMode === 'mongo') return AuditEvent.create({ ...value, createdAt: new Date(value.createdAt) }).then((d) => d.toObject());
+    mem.auditEvents.push(value);
+    return value;
+  },
+  async listAuditEvents(tenantId, filter = {}, limit = 100) {
+    if (dbMode === 'mongo') return AuditEvent.find({ tenantId, ...filter }).sort({ createdAt: -1 }).limit(limit).lean();
+    return mem.auditEvents.filter((a) => a.tenantId === tenantId
+      && (!filter.entityType || a.entityType === filter.entityType)
+      && (!filter.entityId || a.entityId === filter.entityId)
+      && (!filter.action || a.action === filter.action))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, limit);
+  },
+  async getIdempotency(tenantId, userId, key) {
+    const k = `${tenantId}:${userId}:${key}`;
+    if (dbMode === 'mongo') return IdempotencyKey.findOne({ key: k }).lean();
+    return mem.idempotency.find((r) => r.key === k) || null;
+  },
+  async setIdempotency(tenantId, userId, key, result, status = 200, operationId = '') {
+    const k = `${tenantId}:${userId}:${key}`;
+    const record = { key: k, tenantId, userId, operationId, status, result, createdAt: new Date().toISOString() };
+    if (dbMode === 'mongo') {
+      await IdempotencyKey.updateOne({ key: k }, { $setOnInsert: { ...record, createdAt: new Date(record.createdAt) } }, { upsert: true });
+      return IdempotencyKey.findOne({ key: k }).lean();
+    }
+    upsert(mem.idempotency, (r) => r.key === k, record);
+    return record;
   },
 };

@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "smoke": "node src/smoke.js"
+    "smoke": "node src/smoke.js",
+    "test:scheduling": "node src/scheduling.test.js",
+    "test:versioning": "node src/versioning.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
-    "mongoose": "^8.12.1"
+    "mongoose": "^8.12.1",
+    "posthog-node": "^6.13.5"
   }
 }

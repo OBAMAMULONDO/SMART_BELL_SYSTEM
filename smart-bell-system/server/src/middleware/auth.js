@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { env } from '../config/env.js';
+import { posthog } from '../config/posthog.js';
 
 const sessions = new Map(); // token -> {userId, tenantId, role, name, provider, providerId, email, expiresAt}
 const SESSION_TTL_MS = 1000 * 60 * 60 * 8;
@@ -36,6 +37,11 @@ export function requireAuth(req, res, next) {
   if (!session) return res.status(401).json({ error: 'Authentication required' });
   req.user = session;
   req.authToken = token;
+  // Bind the authenticated user's stable id to the rest of this request, so every
+  // event and exception captured downstream inherits it.
+  if (posthog && session.userId) {
+    return posthog.withContext({ distinctId: String(session.userId) }, () => next());
+  }
   return next();
 }
 

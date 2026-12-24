@@ -299,3 +299,15 @@ Planned after the core assignment-based timetable is working:
 3. No teacher or room double-booking is possible through any UI or API path.
 4. Published timetables are valid and versioned.
 5. UI matches `design-system/UI_DESIGN.md` in both light and dark themes with zero gradients and `lucide-react` icons only.
+
+---
+
+## 19. Implemented Centralized Scheduling Slice (Verified — `/builder`)
+
+This records the live implementation slice; the blueprint above remains the target system. See `ARCHITECTURE.md` §13 and `KEEPMIND.md` §7 for exact files and verification commands.
+
+- **Central model:** one authoritative `Timetable.occurrences` store; `Activity` combines `classId + subjectId + teacherId + roomId + length + quantity`; required periods = `length × quantity`; class/teacher/room views derive from the same occurrences.
+- **In-builder resource support:** lightweight Subject/Teacher/Class/Room/Curriculum/Activity modals, stable day IDs, teacher availability and many-to-many subject qualifications, subject archival/deletion guard; full separate entity modules remain future work.
+- **Global conflict validation:** server-authoritative `server/src/services/schedulingEngine.js` checks ALL saved and unsaved class timetables for breaks/boundaries, teacher/class/room double-booking, qualification, availability, active status, curriculum mismatch, and quantity limits; soft constraints support explicit authorized overrides with `reason`/`actor`.
+- **UI:** `SchedulingWorkspace` toolbar + activities panel + main grid + properties panel + Progress/Validation/Availability bottom area, `@hello-pangea/dnd` activity/occurrence drag-drop, perspective switch, undo/redo, optimistic-concurrency save, draft/publish; disabled `Automatic (Future)` placeholder.
+- **API:** `GET/PUT /api/timetables/workspace`, `POST /api/timetables/workspace/{calculate,validate,evaluate,publish,draft,matches}`, `GET /api/timetables/workspace/{matches,availability,progress,view}`, plus subject/teacher/qualification/requirement endpoints; snapshot-aware validation/evaluation/matches include unsaved local workspace state.

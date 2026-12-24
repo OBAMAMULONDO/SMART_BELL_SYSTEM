@@ -16,4 +16,6 @@ export const env = {
   githubClientSecret: process.env.GITHUB_CLIENT_SECRET || '',
   githubRedirectUri: process.env.GITHUB_REDIRECT_URI || 'http://localhost:4000/api/auth/github/callback',
   nodeEnv: process.env.NODE_ENV || 'development',
+  posthogApiKey: process.env.POSTHOG_API_KEY || '',
+  posthogApiHost: process.env.POSTHOG_API_HOST || '',
 };

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { tenantRateLimit } from '../middleware/rateLimit.js';
 import { store } from '../services/store.js';
+import { posthog } from '../config/posthog.js';
 import { encryptSecret, decryptSecret } from '../utils/crypto.js';
 import { getSchedule, getTodayBells, putOverride, updateDefault } from '../services/scheduleService.js';
 
@@ -23,6 +24,7 @@ mcpRouter.post('/ai/integration', requireAuth, requireAdmin, async (req, res) =>
   const enc = encryptSecret(String(apiKey));
   const saved = await store.saveIntegration(req.user.tenantId, provider, { ...enc, isEnabled: !!enabled, updatedBy: req.user.userId });
   await store.addAudit({ tenantId: req.user.tenantId, userId: req.user.userId, toolName: 'save_integration', payloadHash: payloadHash({ provider }), status: 'applied', detail: { provider } });
+  posthog?.capture({ event: 'ai_integration_saved', properties: { provider, enabled: !!saved.isEnabled } });
   res.json({ provider, configured: true, enabled: saved.isEnabled, keyHint: maskHint(saved.keyHint) });
 });
 
@@ -105,6 +107,7 @@ mcpRouter.post('/ai/assist', requireAuth, requireAdmin, tenantRateLimit({ limit:
     if (out?.type === 'draft') drafts.push(out);
     await store.addAudit({ tenantId: req.user.tenantId, userId: req.user.userId, toolName: call.name, payloadHash: payloadHash(call.args), status: out?.type === 'draft' ? 'draft' : 'read', detail: { args: call.args || {}, contextRoute } });
   }
+  posthog?.capture({ event: 'ai_assist_requested', properties: { mode, provider, allowed_topic: allowedTopic, tool_call_count: results.length, draft_count: drafts.length } });
   res.json({ reply: plan.reply, mode, drafts, toolResults: results });
 });
 
@@ -125,6 +128,7 @@ mcpRouter.post('/ai/apply', requireAuth, requireAdmin, tenantRateLimit({ limit: 
       return res.status(400).json({ error: 'Unsupported draft action' });
     }
     await store.addAudit({ tenantId: req.user.tenantId, userId: req.user.userId, toolName: draft.action, payloadHash: payloadHash(draft), status: 'approved', detail: draft });
+    posthog?.capture({ event: 'ai_draft_applied', properties: { action: draft.action } });
     res.json({ ok: true, result });
   } catch (e) {
     await store.addAudit({ tenantId: req.user.tenantId, userId: req.user.userId, toolName: draft.action || 'unknown', payloadHash: payloadHash(draft), status: 'rejected', detail: { error: e.message } });

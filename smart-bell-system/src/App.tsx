@@ -19,7 +19,7 @@ import { SettingsPage } from './ui/layout/SettingsPage'
 import { StatusPage } from './ui/layout/StatusPage'
 import { LoginPage } from './ui/layout/LoginPage'
 import { DemoPage } from './ui/layout/DemoPage'
-import { TimetableBuilder } from './ui/builder/TimetableBuilder'
+import { SchedulingWorkspace } from './ui/builder/SchedulingWorkspace'
 import { EmptyState, ErrorState, LoadingState, NotFoundState } from './ui/states/States'
 
 function routeFromPath(path: string): Route {
@@ -280,7 +280,7 @@ function App() {
           </div>
         )}
         {!auth && <DemoPage onSignIn={() => navigate('login')} />}
-        {auth && effectiveRoute === 'builder' && <TimetableBuilder />}
+        {auth && effectiveRoute === 'builder' && <SchedulingWorkspace />}
         {auth && effectiveRoute !== 'builder' && loading && <LoadingState label="Syncing timetable and device status..." />}
         {auth && effectiveRoute !== 'builder' && error && <ErrorState message={error} onRetry={() => void load()} />}
         {auth && !loading && !error && effectiveRoute === '404' && <NotFoundState onHome={() => navigate('builder')} />}
