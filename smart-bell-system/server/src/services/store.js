@@ -10,6 +10,7 @@ import { TimetableVersion } from '../models/TimetableVersion.js';
 import { BellState } from '../models/BellState.js';
 import { AuditEvent } from '../models/AuditEvent.js';
 import { IdempotencyKey } from '../models/IdempotencyKey.js';
+import { AuthSession } from '../models/AuthSession.js';
 import { createTimetable, calculateTimes } from './timetableEngine.js';
 import { normalizeWorkspace } from './schedulingEngine.js';
 
@@ -25,6 +26,7 @@ const mem = {
   bellStates: [],
   auditEvents: [],
   idempotency: [],
+  authSessions: [],
   subjects: [],
   teachers: [],
   qualifications: [],
@@ -91,9 +93,32 @@ export const store = {
     upsert(mem.integrations,(i)=>i.tenantId===tenantId&&i.provider===provider,v); return v;
   },
   async upsertUser(user) {
-    if (dbMode === 'mongo') return User.findOneAndUpdate({ provider: user.provider, providerId: user.providerId }, { $set: user }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
-    const v = { ...mem.users.find(u=>u.provider===user.provider&&u.providerId===user.providerId), ...user };
-    upsert(mem.users,(u)=>u.provider===user.provider&&u.providerId===user.providerId,v); return v;
+    const existing = await this.getUserByProvider(user.provider, user.providerId);
+    const tenantId = existing?.tenantId && existing.tenantId !== 'default-tenant' ? existing.tenantId : user.tenantId;
+    const incoming = { ...user, tenantId };
+    if (dbMode === 'mongo') {
+      const saved = await User.findOneAndUpdate({ provider: incoming.provider, providerId: incoming.providerId }, { $set: incoming }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
+      if (!saved.tenantId || saved.tenantId === 'default-tenant') return this.setUserTenantId(String(saved._id));
+      return saved;
+    }
+    const v = { ...existing, ...incoming };
+    upsert(mem.users,(u)=>u.provider===user.provider&&u.providerId===user.providerId,v);
+    if (!v.tenantId || v.tenantId === 'default-tenant') return this.setUserTenantId(String(v._id));
+    return v;
+  },
+  async getUserById(id) {
+    if (!id) return null;
+    if (dbMode === 'mongo') {
+      try { return User.findById(id).lean(); } catch { return User.findOne({ _id: String(id) }).lean(); }
+    }
+    return mem.users.find((u) => String(u._id) === String(id)) || null;
+  },
+  async setUserTenantId(id) {
+    const tenantId = `tenant-${String(id)}`;
+    if (dbMode === 'mongo') return User.findByIdAndUpdate(id, { $set: { tenantId } }, { new: true }).lean();
+    const u = mem.users.find((x) => String(x._id) === String(id));
+    if (u) u.tenantId = tenantId;
+    return u || null;
   },
   async getUserByProvider(provider, providerId) {
     if (dbMode === 'mongo') return User.findOne({ provider, providerId }).lean();
@@ -107,14 +132,17 @@ export const store = {
   },
   async createLocalUser(user) {
     if (dbMode === 'mongo') {
-      try { return await User.create(user).then((d) => d.toObject()); }
+      try {
+        const saved = await User.create(user).then((d) => d.toObject());
+        return this.setUserTenantId(String(saved._id));
+      }
       catch (e) { if (e?.code === 11000) return null; throw e; }
     }
     const normalized = String(user.email || '').toLowerCase();
     if (mem.users.some((u) => String(u.email || '').toLowerCase() === normalized)) return null;
     const record = { _id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, ...user };
     mem.users.push(record);
-    return record;
+    return this.setUserTenantId(record._id);
   },
   async listTimetables(tenantId) {
     if (dbMode === 'mongo') return Timetable.find({ tenantId }).sort({ updatedAt: -1 }).lean();
@@ -381,5 +409,55 @@ export const store = {
     }
     upsert(mem.idempotency, (r) => r.key === k, record);
     return record;
+  },
+  async createAuthSession(record) {
+    const value = { revokedAt: null, familyRevokedAt: null, replacedBy: '', lastUsedAt: null, ...record, createdAt: new Date().toISOString() };
+    if (dbMode === 'mongo') return AuthSession.create({ ...value, createdAt: new Date(value.createdAt) }).then((d) => d.toObject());
+    const doc = { _id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, ...value };
+    mem.authSessions.push(doc);
+    return { ...doc };
+  },
+  async getAuthSession(id) {
+    if (!id) return null;
+    if (dbMode === 'mongo') {
+      try { return AuthSession.findById(id).lean(); } catch { return AuthSession.findOne({ _id: String(id) }).lean(); }
+    }
+    return mem.authSessions.find((s) => String(s._id) === String(id)) || null;
+  },
+  async getAuthSessionByHash(tokenHash) {
+    if (!tokenHash) return null;
+    if (dbMode === 'mongo') return AuthSession.findOne({ tokenHash }).lean();
+    return mem.authSessions.find((s) => s.tokenHash === tokenHash) || null;
+  },
+  async listAuthSessions(userId) {
+    if (dbMode === 'mongo') return AuthSession.find({ userId, revokedAt: null, familyRevokedAt: null }).sort({ createdAt: -1 }).lean();
+    return mem.authSessions.filter((s) => String(s.userId) === String(userId) && !s.revokedAt && !s.familyRevokedAt)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  },
+  async markAuthSessionRotated(id, replacedBy) {
+    const now = new Date().toISOString();
+    if (dbMode === 'mongo') {
+      const res = await AuthSession.updateOne({ _id: id, revokedAt: null, familyRevokedAt: null }, { $set: { revokedAt: new Date(now), replacedBy, lastUsedAt: new Date(now) } });
+      return res.modifiedCount === 1;
+    }
+    const s = mem.authSessions.find((x) => String(x._id) === String(id));
+    if (!s || s.revokedAt || s.familyRevokedAt) return false;
+    s.revokedAt = now;
+    s.replacedBy = replacedBy;
+    s.lastUsedAt = now;
+    return true;
+  },
+  async revokeAuthSession(id) {
+    const now = new Date().toISOString();
+    if (dbMode === 'mongo') return AuthSession.updateOne({ _id: id }, { $set: { revokedAt: new Date(now) } });
+    const s = mem.authSessions.find((x) => String(x._id) === String(id));
+    if (s) s.revokedAt = now;
+    return { modifiedCount: s ? 1 : 0 };
+  },
+  async revokeAuthSessionFamily(familyId) {
+    const now = new Date().toISOString();
+    if (dbMode === 'mongo') return AuthSession.updateMany({ familyId, familyRevokedAt: null }, { $set: { familyRevokedAt: new Date(now), revokedAt: new Date(now) } });
+    for (const s of mem.authSessions) if (s.familyId === familyId && !s.familyRevokedAt) { s.familyRevokedAt = now; s.revokedAt = now; }
+    return { modifiedCount: 1 };
   },
 };

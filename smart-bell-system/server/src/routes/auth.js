@@ -2,7 +2,10 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { posthog } from '../config/posthog.js';
-import { createSession, deleteSession, getSession, setSessionCookie } from '../middleware/auth.js';
+import {
+  CSRF_COOKIE, REFRESH_COOKIE, clearAuthCookies, createAuthSession, hashRefreshToken,
+  publicClaims, requireAuth, rotateRefreshToken, setAuthCookies,
+} from '../middleware/auth.js';
 import { store } from '../services/store.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 
@@ -17,6 +20,33 @@ const emailLimiter = rateLimit({
 });
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const failures = new Map();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const metaOf = (req) => ({ userAgent: String(req.headers['user-agent'] || '').slice(0, 240), ip: String(req.ip || req.socket?.remoteAddress || '') });
+const actorOf = (req, user) => String(user?.email || user?.name || req.body?.email || 'system');
+
+function failureKey(req, email) {
+  return `${String(req.ip || req.socket?.remoteAddress || '')}:${String(email || '').toLowerCase()}`;
+}
+
+async function progressiveDelay(req, email) {
+  const k = failureKey(req, email);
+  const count = Number(failures.get(k) || 0) + 1;
+  failures.set(k, count);
+  const delay = Math.min(150 * (2 ** Math.min(count - 1, 6)), 5000);
+  if (delay > 150) await sleep(delay);
+}
+
+async function auditAuth(req, user, action, entityId, detail = {}) {
+  await store.recordAudit({
+    tenantId: user?.tenantId || 'default-tenant',
+    actor: actorOf(req, user),
+    action,
+    entityType: 'session',
+    entityId: String(entityId || ''),
+    detail: { ...metaOf(req), ...detail },
+  });
+}
 
 function safeNext(next, appBaseUrl) {
   if (!next || typeof next !== 'string') return '/dashboard';
@@ -57,38 +87,35 @@ function oauthConfig(provider) {
   return null;
 }
 
-const stateStore = new Map(); // state -> {provider,next,created}
+const stateStore = new Map();
 
-function sessionFromUser(user) {
-  return {
-    userId: String(user._id || user.providerId),
-    tenantId: user.tenantId || 'default-tenant',
-    role: user.role || 'admin',
-    name: user.name || user.email,
-    provider: user.provider,
-    providerId: user.providerId,
-    email: user.email,
-  };
-}
-
-// Link the stable user id to its person profile; PII goes on the person, not on events.
-function identifyUser(session) {
-  if (!posthog || !session?.userId) return;
+function identifyUser(bundle) {
+  if (!posthog || !bundle?.claims?.sub) return;
   posthog.identify({
-    distinctId: String(session.userId),
+    distinctId: String(bundle.claims.sub),
     properties: {
-      email: session.email,
-      name: session.name,
-      role: session.role,
-      provider: session.provider,
-      tenant_id: session.tenantId,
+      email: bundle.claims.email,
+      name: bundle.claims.name,
+      role: bundle.claims.role,
+      provider: bundle.claims.provider,
+      tenant_id: bundle.claims.tid,
     },
   });
 }
 
-function publicUser(session) {
-  return { id: session.userId, name: session.name, email: session.email, role: session.role, provider: session.provider };
+function authResponse(res, bundle, status = 200) {
+  setAuthCookies(res, bundle.refreshToken, bundle.csrfToken);
+  res.status(status).json({
+    user: publicClaims(bundle.claims),
+    accessToken: bundle.accessToken,
+    csrfToken: bundle.csrfToken,
+    ok: true,
+  });
 }
+
+authRouter.get('/auth/csrf', (req, res) => {
+  res.json({ csrfToken: req.cookies?.[CSRF_COOKIE] || '' });
+});
 
 authRouter.get('/auth/:provider/start', (req, res) => {
   const provider = req.params.provider;
@@ -155,11 +182,11 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
     const user = cfg.mapUser(profile);
     if (!user.providerId || !user.email) throw new Error('oauth_profile_incomplete');
     const saved = await store.upsertUser(user);
-    const oauthSession = sessionFromUser(saved);
-    const sessionToken = createSession(oauthSession);
-    setSessionCookie(res, sessionToken);
-    identifyUser(oauthSession);
-    posthog?.capture({ distinctId: oauthSession.userId, event: 'user_logged_in', properties: { provider } });
+    const bundle = await createAuthSession(saved, metaOf(req));
+    setAuthCookies(res, bundle.refreshToken, bundle.csrfToken);
+    identifyUser(bundle);
+    await auditAuth(req, saved, 'user_logged_in', bundle.session._id, { provider });
+    posthog?.capture({ distinctId: bundle.claims.sub, event: 'user_logged_in', properties: { provider } });
     stateStore.delete(String(state));
     return res.redirect(new URL(next, env.appBaseUrl).toString());
   } catch (e) {
@@ -187,11 +214,11 @@ authRouter.post('/auth/register', emailLimiter, async (req, res) => {
     passwordSalt,
   });
   if (!saved) return res.status(409).json({ error: 'An account with this email already exists' });
-  const session = sessionFromUser(saved);
-  setSessionCookie(res, createSession(session));
-  identifyUser(session);
-  posthog?.capture({ distinctId: session.userId, event: 'user_signed_up', properties: { provider: 'local' } });
-  res.status(201).json({ user: publicUser(session), ok: true });
+  const bundle = await createAuthSession(saved, metaOf(req));
+  identifyUser(bundle);
+  await auditAuth(req, saved, 'user_signed_up', bundle.session._id, { provider: 'local' });
+  posthog?.capture({ distinctId: bundle.claims.sub, event: 'user_signed_up', properties: { provider: 'local' } });
+  authResponse(res, bundle, 201);
 });
 
 authRouter.post('/auth/login', emailLimiter, async (req, res) => {
@@ -200,25 +227,79 @@ authRouter.post('/auth/login', emailLimiter, async (req, res) => {
   if (!EMAIL_RE.test(email) || !password) return res.status(400).json({ error: 'Enter your email and password' });
   const user = await store.getUserByProvider('local', email);
   if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
+    await progressiveDelay(req, email);
     return res.status(401).json({ error: 'Invalid email or password' });
   }
-  const session = sessionFromUser(user);
-  setSessionCookie(res, createSession(session));
-  identifyUser(session);
-  posthog?.capture({ distinctId: session.userId, event: 'user_logged_in', properties: { provider: 'local' } });
-  res.json({ user: publicUser(session), ok: true });
+  failures.delete(failureKey(req, email));
+  const bundle = await createAuthSession(user, metaOf(req));
+  identifyUser(bundle);
+  await auditAuth(req, user, 'user_logged_in', bundle.session._id, { provider: 'local' });
+  posthog?.capture({ distinctId: bundle.claims.sub, event: 'user_logged_in', properties: { provider: 'local' } });
+  authResponse(res, bundle);
 });
 
-authRouter.get('/auth/me', (req, res) => {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.cookies?.sb_session;
-  const session = token ? getSession(String(token)) : null;
-  if (!session) return res.status(401).json({ error: 'Not authenticated' });
-  res.json({ user: publicUser(session) });
+authRouter.post('/auth/refresh', async (req, res) => {
+  const token = String(req.cookies?.[REFRESH_COOKIE] || req.body?.refreshToken || '');
+  if (!token) return res.status(401).json({ error: 'Refresh token required', code: 'missing_refresh_token' });
+  const result = await rotateRefreshToken(token, metaOf(req));
+  if (result.status !== 200) {
+    clearAuthCookies(res);
+    if (result.code === 'refresh_token_reuse_detected') {
+      await store.recordAudit({ tenantId: String(result.tenantId || 'default-tenant'), actor: 'system', action: 'refresh_token_reuse_detected', entityType: 'session', entityId: '', detail: metaOf(req) });
+    }
+    return res.status(result.status).json({ error: result.error, code: result.code });
+  }
+  const user = await store.getUserById(result.claims.sub);
+  if (user) identifyUser(result);
+  await auditAuth(req, user || { tenantId: result.claims.tid, email: result.claims.email }, 'session_refreshed', result.session._id, { familyId: result.familyId });
+  authResponse(res, result);
 });
 
-authRouter.post('/auth/logout', (req, res) => {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.cookies?.sb_session;
-  if (token) deleteSession(token);
-  res.clearCookie('sb_session', { path: '/' });
+authRouter.get('/auth/me', requireAuth, (req, res) => {
+  res.json({ user: publicClaims(req.user) });
+});
+
+authRouter.get('/auth/sessions', requireAuth, async (req, res) => {
+  const sessions = await store.listAuthSessions(req.user.userId);
+  res.json({
+    sessions: sessions.map((s) => ({
+      id: String(s._id),
+      createdAt: s.createdAt,
+      lastUsedAt: s.lastUsedAt || null,
+      idleExpiresAt: s.idleExpiresAt,
+      absoluteExpiresAt: s.absoluteExpiresAt,
+      userAgent: s.userAgent || '',
+      ip: s.ip || '',
+      current: String(s._id) === String(req.user.sid),
+    })),
+  });
+});
+
+authRouter.delete('/auth/sessions/:id', requireAuth, async (req, res) => {
+  const record = await store.getAuthSession(req.params.id);
+  if (!record || String(record.userId) !== String(req.user.userId)) {
+    return res.status(404).json({ error: 'Session not found' });
+  }
+  await store.revokeAuthSession(req.params.id);
+  await auditAuth(req, req.user, 'session_revoked', req.params.id, {});
+  res.json({ ok: true });
+});
+
+authRouter.post('/auth/logout', async (req, res) => {
+  const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  const cookieToken = String(req.cookies?.[REFRESH_COOKIE] || '');
+  if (cookieToken) {
+    const record = await store.getAuthSessionByHash(hashRefreshToken(cookieToken));
+    if (record && !record.revokedAt && !record.familyRevokedAt) {
+      await store.revokeAuthSessionFamily(String(record.familyId));
+      await auditAuth(req, req.user, 'user_logged_out', record._id, {});
+    }
+  }
+  if (bearer && req.headers.authorization) {
+    const { verifyAccessToken } = await import('../middleware/auth.js');
+    const claims = verifyAccessToken(bearer);
+    if (claims) await store.revokeAuthSession(String(claims.sid));
+  }
+  clearAuthCookies(res);
   res.json({ ok: true });
 });

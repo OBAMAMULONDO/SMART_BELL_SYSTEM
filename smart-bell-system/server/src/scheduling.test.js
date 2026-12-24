@@ -19,8 +19,7 @@ async function req(method, path, body) {
 const email = `scheduling+${Date.now()}@example.test`;
 const reg = await req('POST', '/api/auth/register', { name: 'Scheduling Admin', email, password: 'scheduling-pass-1234' });
 assert.equal(reg.status, 201);
-const cookie = (reg.res.headers.get('set-cookie') || '').split(';')[0];
-headers.cookie = cookie;
+headers.authorization = `Bearer ${reg.body.accessToken}`;
 
 const get = (p) => req('GET', p);
 const post = (p, b) => req('POST', p, b);

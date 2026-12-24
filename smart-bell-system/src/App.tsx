@@ -5,7 +5,7 @@ import { driver } from 'driver.js'
 import { useGSAP } from '@gsap/react'
 import { animateEntrance } from './design/motion'
 import 'driver.js/dist/driver.css'
-import { api, type AuthUser, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
+import { api, refreshSession, type AuthUser, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
 import { DAYS, parseLantivExcel } from './lib/schedule'
 import { useFocusTrap } from './hooks/useFocusTrap'
 import { useTheme } from './design/themes'
@@ -68,7 +68,10 @@ function App() {
 
   useEffect(() => {
     let active = true
-    api.getMe().then((user) => { if (active) setAuth(user) }).catch(() => { if (active) setAuth(null) })
+    refreshSession()
+      .then((session) => (session ? session.user : api.getMe()))
+      .then((user) => { if (active) setAuth(user) })
+      .catch(() => { if (active) setAuth(null) })
     return () => { active = false }
   }, [])
 
@@ -92,7 +95,7 @@ function App() {
       api.getIntegration(provider).then(setIntegration).catch(() => {})
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not load schedule'
-      if (message === 'Authentication required' || message === 'Not authenticated') setAuth(null)
+      if (message === 'Authentication required' || message === 'Not authenticated' || message.includes('Session expired')) setAuth(null)
       else setError(message)
     } finally { setLoading(false) }
   }, [auth, provider])

@@ -26,6 +26,8 @@ export function SubjectModal({ initial, curricula, onClose, onSave, onDelete }: 
     isActive: initial?.isActive !== false,
   })
   const [error, setError] = useState<string | null>(null)
+
+  //the code on line 31 handle the data submission and validation for the subject modal. It checks if the subject name is provided, and if not, it sets an error message. If the subject name is valid, it calls the onSave function with the subject data, including the curriculumId (or null if not provided) and the _id of the initial subject (if editing). After saving, it closes the modal. If there's an error during saving, it sets the error message accordingly.
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!form.name.trim()) { setError('Subject name is required'); return }
@@ -87,6 +89,7 @@ export function TeacherModal({ initial, initialQualifications, subjects, days, p
     if ((availability[field] || []).some((s) => s.dayId === next.dayId && s.periodId === next.periodId)) return
     setAvailability({ ...availability, [field]: [...(availability[field] || []), next] })
   }
+  //this line 91 controll the form data submission and validation for the teacher modal. It checks if the full name is provided, and if not, it sets an error message. If the full name is valid, it calls the onSave function with the teacher data and qualifications, and then closes the modal. If there's an error during saving, it sets the error message accordingly.
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!fullName.trim()) { setError('Teacher full name is required'); return }

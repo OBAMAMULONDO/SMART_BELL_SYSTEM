@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { api, type AuthUser } from '../../lib/api'
 import { ThemeToggle } from './ThemeToggle'
@@ -29,6 +29,8 @@ const errorMessages: Record<string, string> = {
 
 export function LoginPage({ onSuccess, onDemo, dark, onThemeToggle }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
+  const nameRef = useRef<HTMLInputElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -38,6 +40,8 @@ export function LoginPage({ onSuccess, onDemo, dark, onThemeToggle }: Props) {
     const code = new URLSearchParams(window.location.search).get('error')
     return code ? (errorMessages[code] || 'Sign-in failed. Please try again.') : null
   })
+
+  useEffect(() => { (mode === 'register' ? nameRef.current : emailRef.current)?.focus() }, [mode])
 
   const switchMode = (next: 'login' | 'register') => {
     setMode(next)
@@ -85,14 +89,14 @@ export function LoginPage({ onSuccess, onDemo, dark, onThemeToggle }: Props) {
           {mode === 'register' && (
             <div className="field">
               <label htmlFor="auth-name">Name</label>
-              <input id="auth-name" className="input" type="text" autoComplete="name" placeholder="Your full name" required minLength={2} value={name} onChange={(e) => setName(e.target.value)} />
+              <input id="auth-name" ref={nameRef} className="input" type="text" autoComplete="name" placeholder="Your full name" required minLength={2} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
           )}
           <div className="field">
             <label htmlFor="auth-email">Email</label>
             <div className="auth-input">
               <Mail size={16} aria-hidden="true" />
-              <input id="auth-email" className="input" type="email" autoComplete="email" placeholder="you@school.edu" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input id="auth-email" ref={emailRef} className="input" type="email" autoComplete="email" placeholder="you@school.edu" required value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
           </div>
           <div className="field">

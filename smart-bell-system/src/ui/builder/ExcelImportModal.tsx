@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import Swal from 'sweetalert2'
 import { AlertTriangle, FileSpreadsheet, Upload, X } from 'lucide-react'
 import { api } from '../../lib/api'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { parseTimetableExcel, type TimetableImportPayload } from '../../lib/excelTimetable'
 
 interface Props {
@@ -10,6 +11,8 @@ interface Props {
 }
 
 export function ExcelImportModal({ onClose, onImported }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref, onClose, true)
   const inputRef = useRef<HTMLInputElement>(null)
   const [payload, setPayload] = useState<TimetableImportPayload | null>(null)
   const [className, setClassName] = useState('')
@@ -48,7 +51,7 @@ export function ExcelImportModal({ onClose, onImported }: Props) {
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Import timetable from Excel">
-      <div className="modal-card sched-modal">
+      <div className="modal-card sched-modal" ref={ref}>
         <div className="modal-head"><div><div className="eyebrow">Excel import</div><h2>Import timetable from Excel</h2></div><button type="button" className="btn-icon" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
         <div className="modal-body">
           <p className="builder-meta">Supports a weekly grid with day columns and HH:MM–HH:MM rows, or a flat table with Day, StartTime, EndTime, Class, Subject, Teacher, Room. Break rows use explicit time ranges.</p>

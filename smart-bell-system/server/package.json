@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "smoke": "node src/smoke.js",
     "test:scheduling": "node src/scheduling.test.js",
-    "test:versioning": "node src/versioning.test.js"
+    "test:versioning": "node src/versioning.test.js",
+    "test:auth": "node src/auth.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
