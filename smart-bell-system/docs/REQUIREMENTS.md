@@ -251,7 +251,7 @@ Full specification in `ARCHITECTURE.md` §8 and `design-system/screens-and-state
 - Drag sources: teacher panel, subject panel, room panel, existing assignment (move).
 - Drop targets: timetable cells, break-free period slots, compatible days/classes (when authorized).
 - Visual feedback: `GripVertical` handle, floating preview, valid green dashed highlight, invalid red highlight with conflict message, confirmation on sensitive drop.
-- Library decision: `@hello-pangea/dnd` (documented in `ARCHITECTURE.md` §8). The existing Smart Bell board uses native HTML5 DnD as a temporary slice; the target implementation migrates to `@hello-pangea/dnd`.
+- Library decision: `@hello-pangea/dnd@^18.0.1` (documented in `ARCHITECTURE.md` §8). Installed and active in the standalone Timetable Builder (`src/ui/builder/`) for entries, breaks, and period ordering; the legacy Smart Bell board still uses native HTML5 DnD, and full teacher/subject/room assignment DnD remains future work.
 
 ---
 

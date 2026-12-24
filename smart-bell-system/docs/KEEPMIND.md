@@ -52,12 +52,13 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 
 ## 7. Current Implementation Status (Verified — Do Not Overstate)
 
-**Working today (Smart Bell slice, branch `feature/review`, commit `67937e4`):**
-- React 19 + Vite 8 + TypeScript + Tailwind v4 frontend with `src/design/{tokens.css,themes.ts,motion.ts}` and `src/ui/` folder ownership; light/dark theme toggle; Gemini-style fixed collapsible sidebar + mobile drawer + user chip/sign out; `DemoPage` (no data, data-entry redirects to `/login`); `LoginPage` with real flat Google mark, Gmail-only OAuth button, email/password login + create-account toggle; `TimetableBoard` with HTML5 DnD preview/drop tooltip, metrics, filters, break popover, auto-calc toast; `HelpDrawer` AI diff card; `EditPeriodModal`, `States`, `SettingsPage`, `StatusPage`; `xlsx` Excel import, `driver.js` tour, `gsap` motion, `sweetalert2` confirmations.
-- Express backend with local MongoDB (`dbMode: mongo` verified via `npm run smoke`) + memory fallback; strict `requireAuth` (401 without session, no dev bypass); `scrypt` email/password register/login with `20 req/min` limiter; Gmail OAuth start/callback with HttpOnly `sb_session` cookie and safe redirect allowlist (redirects to `/login?error=oauth_not_configured` when creds blank); `default_periods` + `day_overrides` schedule API, `/api/today`, `/api/status`; AES-256-GCM BYOK MCP with scoped tools, `20 req/min` tenant rate limit, audit logs, mock fallback.
+**Working today (branch `feature/timetable-builder`, from `feature/review` commit `e186702`; backend slice commit `8f1aece`):**
+- React 19 + Vite 8 + TypeScript + Tailwind v4 frontend with `src/design/{tokens.css,themes.ts,motion.ts}` and `src/ui/` folder ownership; light/dark theme toggle (including collapsed-sidebar label fix); Gemini-style fixed collapsible sidebar + mobile drawer + user chip/sign out; `DemoPage` (no data, data-entry redirects to `/login`); `LoginPage` with real flat Google mark, Gmail-only OAuth button, email/password login + create-account toggle; legacy `TimetableBoard` with HTML5 DnD preview/drop tooltip, metrics, filters, break popover, auto-calc toast; `HelpDrawer` AI diff card; `EditPeriodModal`, `States`, `SettingsPage`, `StatusPage`; `xlsx` Excel import, `driver.js` tour, `gsap` motion, `sweetalert2` confirmations.
+- **Standalone Timetable Builder on `/builder` (authenticated primary route):** `src/ui/builder/` (`TimetableBuilder`, `TimetableGrid`, modals, `ConflictPanel`, `PreviewModal`, `RecalcPreviewModal`), `src/lib/timetable.ts`, `src/lib/api.ts`, `@hello-pangea/dnd@^18.0.1`, Builder CSS in `src/App.css`. Create/select/delete timetables; mode switching; days/periods/breaks/entries CRUD; `@hello-pangea/dnd` drag for entries, breaks, and period reorder; floating drag preview, dashed green drop indicators, disabled invalid destinations; debounced server preview + conflict highlights; recalculation preview before significant auto-calc changes; save draft, preview, publish, create draft from published.
+- Express backend with local MongoDB (`dbMode: mongo` verified via `npm run smoke`) + memory fallback; strict `requireAuth` (401 without session, no dev bypass); `scrypt` email/password register/login with `20 req/min` limiter; Gmail OAuth start/callback with HttpOnly `sb_session` cookie and safe redirect allowlist (redirects to `/login?error=oauth_not_configured` when creds blank); legacy `default_periods` + `day_overrides` schedule API, `/api/today`, `/api/status`; AES-256-GCM BYOK MCP with scoped tools, `20 req/min` tenant rate limit, audit logs, mock fallback; **Timetable Builder API** (`server/src/routes/timetables.js`) with `server/src/models/Timetable.js`, `server/src/services/timetableEngine.js` (single authoritative calculation/validation engine), and Mongo/memory store methods.
 - Verification commands: `cd smart-bell-system && npm run lint && npm run build` and `cd smart-bell-system/server && npm run smoke` (all pass; build emits a >500 kB chunk warning).
 
-**Documented but NOT implemented (target system):** Classes, Subjects, Teachers, Rooms, normalized `TimetableAssignment`, shared validation engine, substitutions, publishing/versions, reports, `@hello-pangea/dnd` migration, full 5-role RBAC, password/OTP auth, native timetable authoring.
+**Documented but NOT implemented (target system):** Classes, Subjects, Teachers, Rooms, normalized `TimetableAssignment`, teacher/room availability and substitution engine, reports, Excel/CSV/Lantiv import/export, full 5-role RBAC, immutable `TimetableVersion` snapshots/audit logs, legacy `TimetableBoard` migration to `@hello-pangea/dnd`.
 
 ## 8. Completed Milestones
 
@@ -67,6 +68,8 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 4. Gemini-style collapsible sidebar (pin/hover), fixed on scroll + mobile drawer.
 5. Light/dark themes, KPI strip, toolbar, DnD preview, break popover, AI quick actions.
 6. Complete documentation blueprint (this file set) for the assignment-based target system.
+7. Strict auth gate + Gmail-only login + email/password registration (`e186702`).
+8. Standalone Timetable Builder backend engine/API/persistence (`8f1aece`) and frontend Builder on `/builder`.
 
 ## 9. Known Limitations / Conflicts Discovered
 
@@ -76,16 +79,17 @@ The screenshot supplied with the documentation brief (`Timetable` page: white fi
 - Legacy `/api/schedule/import` uses `xlsx` and Monday-default model; target Excel import is future work.
 - Build chunk >500 kB warning; lazy-loading planned (`PERFORMANCE.md`).
 - Sessions still in-memory (lost on server restart); persistent session store needed before production. Gmail OAuth requires real `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` in `server/.env`.
-- DnD preview currently shows notices; moving assignments does not yet persist to backend.
+- Legacy `TimetableBoard` DnD still shows notices; moving legacy assignments does not yet persist to backend. The new `/builder` DnD does persist via `/api/timetables`.
+- `@hello-pangea/dnd` install reported `1 high severity vulnerability` in `npm audit`; not yet investigated.
+- Published Timetable Builder records are immutable; editing creates a new draft instead of an immutable `TimetableVersion` snapshot with audit log.
 
 ## 10. Pending Milestones (Recommended Order)
 
-1. **First working milestone (`REQUIREMENTS.md` §18):** create class → subjects → teachers → rooms → periods/breaks → drag teacher/subject/room into cells with immediate conflict detection → save draft → publish. Do **not** start with AI, Excel import, or OAuth.
-2. Normalized Mongoose models + store abstraction for entities & `TimetableAssignment`; shared `validateAssignment` / `validateTimetable`.
-3. Migrate `TimetableBoard` to `@hello-pangea/dnd` and exact screenshot replication (11 nav items, 5 KPIs, Mon–Sat grid, bottom summary).
-4. Substitution engine + orange treatment + audit.
-5. Publishing/versioning + reports.
-6. Full RBAC/auth hardening, then future AI/MCP expansion and import/export.
+1. **Current slice complete:** standalone Timetable Builder on `/builder` (periods/breaks/entries, DnD, server calculation/validation, draft/publish). Do **not** start future entity modules, AI, Excel import, or OAuth changes inside this slice.
+2. Normalized Mongoose models + store abstraction for `Class`, `Subject`, `Teacher`, `Room`, `TimetableAssignment`; extend `timetableEngine.js` with availability/qualification/capacity validation.
+3. Assignment drag-and-drop into cells + substitution engine with orange treatment and audit logs.
+4. Immutable `TimetableVersion` snapshots + reports; migrate legacy `TimetableBoard` to `@hello-pangea/dnd` and exact screenshot replication (11 nav items, 5 KPIs, Mon–Sat grid, bottom summary).
+5. Full 5-role RBAC/auth hardening, then future AI/MCP expansion and import/export.
 
 ## 11. How to Continue Safely
 

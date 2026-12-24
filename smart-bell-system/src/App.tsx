@@ -19,10 +19,12 @@ import { SettingsPage } from './ui/layout/SettingsPage'
 import { StatusPage } from './ui/layout/StatusPage'
 import { LoginPage } from './ui/layout/LoginPage'
 import { DemoPage } from './ui/layout/DemoPage'
+import { TimetableBuilder } from './ui/builder/TimetableBuilder'
 import { EmptyState, ErrorState, LoadingState, NotFoundState } from './ui/states/States'
 
 function routeFromPath(path: string): Route {
   if (path === '/' || path === '/dashboard') return 'dashboard'
+  if (path === '/builder') return 'builder'
   if (path === '/status') return 'status'
   if (path === '/settings') return 'settings'
   if (path === '/login') return 'login'
@@ -95,7 +97,7 @@ function App() {
     } finally { setLoading(false) }
   }, [auth, provider])
 
-  useEffect(() => { if (auth) void load() }, [auth, load])
+  useEffect(() => { if (auth && route !== 'builder' && route !== 'login' && route !== 'demo') void load() }, [auth, load, route])
   useEffect(() => {
     if (!notice) return
     const id = window.setTimeout(() => setNotice(null), 4000)
@@ -108,12 +110,12 @@ function App() {
   }, [toast])
 
   const effectiveRoute: Route = auth
-    ? (route === 'login' || route === 'demo' ? 'dashboard' : route)
+    ? (route === 'login' || route === 'demo' ? 'builder' : route)
     : (route === 'login' ? 'login' : 'demo')
 
   const onAuthSuccess = (user: AuthUser) => {
     setAuth(user)
-    navigate('dashboard')
+    navigate('builder')
   }
 
   const signOut = async () => {
@@ -265,7 +267,7 @@ function App() {
       <SidebarLayout
         route={effectiveRoute}
         navigate={go}
-        onTour={auth ? startTour : () => navigate('login')}
+        onTour={auth ? (effectiveRoute === 'dashboard' ? startTour : () => setNotice('Guided tour is available on the Bell Schedule page')) : () => navigate('login')}
         onAskHelp={auth ? () => { setDrawerMinimized(false); setDrawerOpen(true) } : () => navigate('login')}
         dark={theme.dark}
         onThemeToggle={theme.toggle}
@@ -278,9 +280,10 @@ function App() {
           </div>
         )}
         {!auth && <DemoPage onSignIn={() => navigate('login')} />}
-        {auth && loading && <LoadingState label="Syncing timetable and device status..." />}
-        {auth && !loading && error && <ErrorState message={error} onRetry={() => void load()} />}
-        {auth && !loading && !error && effectiveRoute === '404' && <NotFoundState onHome={() => navigate('dashboard')} />}
+        {auth && effectiveRoute === 'builder' && <TimetableBuilder />}
+        {auth && effectiveRoute !== 'builder' && loading && <LoadingState label="Syncing timetable and device status..." />}
+        {auth && effectiveRoute !== 'builder' && error && <ErrorState message={error} onRetry={() => void load()} />}
+        {auth && !loading && !error && effectiveRoute === '404' && <NotFoundState onHome={() => navigate('builder')} />}
         {auth && !loading && !error && effectiveRoute === 'settings' && (
           <SettingsPage provider={provider} onProvider={(p) => { setProvider(p); api.getIntegration(p).then(setIntegration).catch(() => {}) }} apiKey={apiKey} onApiKey={setApiKey} integration={integration} saving={savingKey} onSave={saveIntegration} />
         )}

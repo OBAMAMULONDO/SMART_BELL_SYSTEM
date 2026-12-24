@@ -17,8 +17,8 @@
 | Backend | Node.js + Express 4 | Implemented (Smart Bell slice) |
 | Database | Mongoose 8 + local MongoDB (`mongodb://127.0.0.1:27017/smart_bell_system`) | Implemented |
 | JSON-safe fallback | In-memory store (`server/src/services/store.js`) when `MONGODB_URI` empty | Implemented |
-| Target DnD | `@hello-pangea/dnd` | **Planned** (not installed; see §8) |
-| Auth | Google/GitHub OAuth stub + HttpOnly session cookie; full RBAC planned | Partial (see `AUTHENTICATION.md`) |
+| Target DnD | `@hello-pangea/dnd@^18.0.1` | Installed; active in Timetable Builder (`src/ui/builder/`, see §8) |
+| Auth | Gmail OAuth + `scrypt` email/password + HttpOnly `sb_session` cookie; full RBAC planned | Implemented (see `AUTHENTICATION.md`) |
 
 **Repository layout (current):**
 ```text
@@ -235,7 +235,7 @@ Frontend uses `src/lib/api.ts` (`fetch` with `credentials: 'include'`, JSON head
 
 ## 8. Drag-and-Drop Architecture
 
-**Library decision:** `@hello-pangea/dnd` — maintained fork of `react-beautiful-dnd` supporting React 19 patterns, accessible keyboard dragging, `DragHandleProps` (`GripVertical`), smooth drop animation, and multi-column `Droppable` boards (one droppable per day/period slot). It fits our need for teacher/subject/room drag sources → cell drop targets and assignment reordering with consistent drag preview and keyboard support. It is **not yet installed**; the current Smart Bell `TimetableBoard.tsx` uses native HTML5 DnD as a temporary slice and will be migrated in the first implementation milestone.
+**Library decision:** `@hello-pangea/dnd@^18.0.1` — maintained fork of `react-beautiful-dnd` supporting React 19 patterns, accessible keyboard dragging, `DragHandleProps` (`GripVertical`), smooth drop animation, and multi-column `Droppable` boards (one droppable per day/period slot). It is **installed and active** in the standalone Timetable Builder (`src/ui/builder/TimetableGrid.tsx` for entry cells and break bars, `ReorderPeriodsModal.tsx` for period order) with floating drag preview, dashed green active drop indicators, and disabled invalid destinations. The legacy `TimetableBoard.tsx` still uses native HTML5 DnD; migrating teacher/subject/room assignment DnD remains a future milestone.
 
 **Flow:**
 1. `onDragStart` sets `dragging: { entityType, entityId, source }` and renders floating preview.
@@ -271,3 +271,16 @@ Frontend uses `src/lib/api.ts` (`fetch` with `credentials: 'include'`, JSON head
 ## 12. Future Excel Integration (Not Foundation)
 
 `xlsx` is installed and legacy `/api/schedule/import` handles Smart Bell Monday-default + day-override imports. The target importer will map Excel/CSV/Lantiv columns into normalized entities (`Class`, `Subject`, `Teacher`, `Room`, `Period`, `TimetableAssignment`) and pass every row through §7 validation before saving; import never bypasses conflict detection. Export will serialize hydrated published versions.
+
+---
+
+## 13. Implemented Standalone Timetable Builder Slice
+
+This slice is live now on authenticated route `/builder` and is independent of the legacy Smart Bell schedule and future entity/substitution modules.
+
+- **Model:** `server/src/models/Timetable.js` — `tenantId`, `name`, `description`, `academicPeriod`, `mode` (`regular`, `exam`, `half-day`, `holiday`), `days[]`, `periods[]`, `breaks[]`, `entries[]`, `startTime`, `endTime`, `autoCalculate`, `status` (`draft`, `published`), `version`, `publishedAt`, indexes `{ tenantId: 1, updatedAt: -1 }`. Stable string IDs on every nested entity.
+- **Single engine:** `server/src/services/timetableEngine.js` — `createTimetable`, `makeDays`, `calculateTimes`, `validateTimetable`, `prepareTimetable`, `uid`, `toMinutes`, `fromMinutes`, `durationBetween`, `DAY_NAMES`, `MODES`, `CATEGORIES`. Authoritative calculation and conflict detection; frontend never recalculates times locally.
+- **API:** `server/src/routes/timetables.js` (all `requireAuth`, tenant-scoped): `POST /api/timetables/preview`, `GET/POST /api/timetables`, `GET/PUT/DELETE /api/timetables/:id`, `POST /api/timetables/:id/publish`, `POST /api/timetables/:id/draft`. Published records reject direct `PUT` (`409`); editing a published timetable creates a new draft version via `/draft`.
+- **Persistence:** `server/src/services/store.js` `listTimetables`, `getTimetable`, `saveTimetable`, `deleteTimetable` with MongoDB and JSON-safe memory fallback.
+- **Frontend:** `src/lib/timetable.ts` (types/constants/helpers), `src/lib/api.ts` (client), `src/ui/builder/` (`TimetableBuilder`, `TimetableGrid`, `BuilderModal`, `CreateTimetableModal`, `PeriodModal`, `PeriodsManagerModal`, `BreakModal`, `EntryModal`, `DaysModal`, `ReorderPeriodsModal`, `RecalcPreviewModal`, `ConflictPanel`, `PreviewModal`), `src/App.css` Builder styles. Debounced `/api/timetables/preview` drives conflict display; significant auto-calculation changes are previewed in `RecalcPreviewModal` before applying.
+- **Not part of this slice:** normalized `Class`/`Subject`/`Teacher`/`Room` entities, `TimetableAssignment`, substitutions, reports, audit logs, Excel/CSV import, full 5-role RBAC.

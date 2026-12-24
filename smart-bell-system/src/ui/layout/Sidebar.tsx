@@ -3,6 +3,7 @@ import {
   Activity,
   Bell,
   CalendarClock,
+  CalendarDays,
   FileSpreadsheet,
   HelpCircle,
   LayoutDashboard,
@@ -30,7 +31,8 @@ interface Props {
 }
 
 const navItems: { id: Route; label: string; icon: typeof Bell }[] = [
-  { id: 'dashboard', label: 'Timetable', icon: CalendarClock },
+  { id: 'builder', label: 'Timetable Builder', icon: CalendarDays },
+  { id: 'dashboard', label: 'Bell Schedule', icon: CalendarClock },
   { id: 'status', label: 'Bell Rules & Status', icon: Bell },
   { id: 'settings', label: 'External Tools', icon: Sparkles },
   { id: 'settings', label: 'Settings', icon: Sliders },

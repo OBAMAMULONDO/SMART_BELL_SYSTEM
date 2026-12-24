@@ -21,6 +21,8 @@ export interface Schedule {
   dayOverrides: DayOverride[]
 }
 
+import type { Conflict, PreviewResult, Timetable, TimetableMode } from './timetable'
+
 export interface AuthUser {
   id: string
   name: string
@@ -82,4 +84,34 @@ export const api = {
     }),
   applyDraft: (draft: Draft) =>
     request<{ ok: boolean }>('/api/ai/apply', { method: 'POST', body: JSON.stringify({ draft }) }),
+  listTimetables: () =>
+    request<{ timetables: Timetable[] }>('/api/timetables').then((r) => r.timetables),
+  getTimetable: (id: string) =>
+    request<{ timetable: Timetable; conflicts: Conflict[] }>(`/api/timetables/${id}`),
+  createTimetable: (body: {
+    name: string
+    description?: string
+    academicPeriod?: string
+    mode?: TimetableMode
+    days?: number[]
+    startTime?: string
+    endTime?: string
+    autoCalculate?: boolean
+  }) => request<{ timetable: Timetable; conflicts: Conflict[] }>('/api/timetables', {
+    method: 'POST', body: JSON.stringify(body),
+  }),
+  saveTimetable: (timetable: Timetable) =>
+    request<{ timetable: Timetable; conflicts: Conflict[] }>(`/api/timetables/${timetable._id}`, {
+      method: 'PUT', body: JSON.stringify(timetable),
+    }),
+  previewTimetable: (timetable: Timetable) =>
+    request<PreviewResult>('/api/timetables/preview', {
+      method: 'POST', body: JSON.stringify({ timetable }),
+    }),
+  publishTimetable: (id: string) =>
+    request<{ timetable: Timetable; conflicts: Conflict[] }>(`/api/timetables/${id}/publish`, { method: 'POST' }),
+  draftFromPublished: (id: string) =>
+    request<{ timetable: Timetable }>(`/api/timetables/${id}/draft`, { method: 'POST' }),
+  deleteTimetable: (id: string) =>
+    request<{ ok: boolean }>(`/api/timetables/${id}`, { method: 'DELETE' }),
 }
