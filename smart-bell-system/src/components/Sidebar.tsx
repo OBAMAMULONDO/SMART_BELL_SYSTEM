@@ -9,34 +9,36 @@ import {
   Menu,
   PanelLeft,
   PanelLeftClose,
-  Plug,
   Sliders,
   Sparkles,
   X,
 } from 'lucide-react'
 import type { Route } from './AppShell'
+import { ThemeToggle } from './ThemeToggle'
 
 interface Props {
   route: Route
   navigate: (route: Route) => void
   onTour: () => void
   onAskHelp: () => void
+  dark: boolean
+  onThemeToggle: () => void
   children: ReactNode
 }
 
 const navItems: { id: Route; label: string; icon: typeof Bell }[] = [
   { id: 'dashboard', label: 'Timetable', icon: CalendarClock },
   { id: 'status', label: 'Bell Rules & Status', icon: Bell },
-  { id: 'settings', label: 'External Tools', icon: Plug },
+  { id: 'settings', label: 'External Tools', icon: Sparkles },
   { id: 'settings', label: 'Settings', icon: Sliders },
 ]
 
 const secondaryNav: { id: Route; label: string; icon: typeof Bell }[] = [
   { id: 'dashboard', label: 'Excel Import', icon: FileSpreadsheet },
-  { id: 'status', label: 'Device status', icon: Activity },
+  { id: 'status', label: 'Device Status', icon: Activity },
 ]
 
-export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: Props) {
+export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThemeToggle, children }: Props) {
   const [isPinned, setIsPinned] = useState(() => localStorage.getItem('sb_sidebar_pinned') === '1')
   const [isHovered, setIsHovered] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -151,6 +153,7 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: 
               <LayoutDashboard className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign in</span>
             </button>
+            <div className="sidebar-theme"><ThemeToggle dark={dark} onToggle={onThemeToggle} /></div>
           </div>
         </div>
       </aside>

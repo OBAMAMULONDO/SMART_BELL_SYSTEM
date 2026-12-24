@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { AlertCircle, Bell, CheckCircle2, Clock, FileSpreadsheet, Upload } from 'lucide-react'
+import { CheckCircle2, HelpCircle } from 'lucide-react'
 import Swal from 'sweetalert2'
 import { driver } from 'driver.js'
 import gsap from 'gsap'
@@ -8,10 +8,11 @@ import 'driver.js/dist/driver.css'
 import { api, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
 import { DAYS, parseLantivExcel } from './lib/schedule'
 import { useFocusTrap } from './hooks/useFocusTrap'
-import { minutesUntil, useRwandaClock } from './hooks/useRwandaClock'
+import { useTheme } from './hooks/useTheme'
+import { useRwandaClock } from './hooks/useRwandaClock'
+import { TimetableBoard } from './components/TimetableBoard'
 import { SidebarLayout } from './components/Sidebar'
 import type { Route } from './components/AppShell'
-import { ScheduleGrid } from './components/ScheduleGrid'
 import { EditPeriodModal } from './components/EditPeriodModal'
 import { HelpDrawer, type ChatMessage } from './components/HelpDrawer'
 import { SettingsPage } from './components/SettingsPage'
@@ -40,6 +41,7 @@ function App() {
   const [edit, setEdit] = useState<EditState | null>(null)
   const [importState, setImportState] = useState<ImportState | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawerMinimized, setDrawerMinimized] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [assistBusy, setAssistBusy] = useState(false)
   const [provider, setProvider] = useState('openai')
@@ -50,6 +52,8 @@ function App() {
   const rootRef = useRef<HTMLDivElement>(null)
   const importRef = useRef<HTMLDivElement>(null)
   const clock = useRwandaClock()
+  const theme = useTheme()
+  const importInputRef = useRef<HTMLInputElement>(null)
   useFocusTrap(importRef, () => setImportState(null), !!importState)
 
   const navigate = (next: Route) => {
@@ -204,13 +208,16 @@ function App() {
     if (schedule.defaultPeriods.length === 0) { setTodayBells([]); return }
     void api.getToday().then(setTodayBells).catch(() => setTodayBells([]))
   }, [schedule, todayDay])
-  const nextBell = todayBells.find((t) => t >= clock.hhmm) || todayBells[0] || null
-  const mutedCount = schedule.dayOverrides.filter((o) => o.isMuted).length
-  const overrideCount = schedule.dayOverrides.length
+  const boardAction = (label: string) => {
+    if (label === 'Import Excel' || label === 'Excel Import') { importInputRef.current?.click(); return }
+    if (label === 'Add Period') { setDrawerOpen(true); void sendPrompt('Add a new period to the weekly timetable with auto-calculated times') ; return }
+    setNotice(`${label} · ready in Ask For Help`)
+    setDrawerOpen(true)
+  }
 
   return (
     <div ref={rootRef}>
-      <SidebarLayout route={route} navigate={navigate} onTour={startTour} onAskHelp={() => setDrawerOpen(true)}>
+      <SidebarLayout route={route} navigate={navigate} onTour={startTour} onAskHelp={() => { setDrawerMinimized(false); setDrawerOpen(true) }} dark={theme.dark} onThemeToggle={theme.toggle}>
         {notice && (
           <div className="banner banner-success animate-in" role="status" aria-live="polite" style={{ marginBottom: 20 }}>
             <CheckCircle2 size={16} aria-hidden="true" /> {notice}
@@ -226,53 +233,36 @@ function App() {
         {!loading && !error && route === 'status' && <StatusPage status={status} clock={clock} />}
         {!loading && !error && route === 'dashboard' && (
           <>
-            <div className="page-header animate-in">
-              <div>
-                <p className="eyebrow">Dashboard · Africa/Kigali</p>
-                <h1>School bell schedule</h1>
-                <p className="subtitle">{clock.date} · <span className="tabular">{clock.time}</span> CAT · Monday is the weekly default template.</p>
-              </div>
-              <div className="page-header-actions">
-                <label id="import-btn" className="btn btn-primary" style={{ cursor: 'pointer' }}>
-                  <Upload size={16} strokeWidth={2} aria-hidden="true" /> Import Excel
-                  <input type="file" accept=".xlsx,.xls" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickImport(f); e.target.value = '' }} />
-                </label>
-              </div>
-            </div>
-            <div className="stats animate-in">
-              <div className="stat stat-accent">
-                <div className="stat-label"><Clock size={14} aria-hidden="true" /> Next bell</div>
-                <div className="stat-value">{nextBell || '—'}</div>
-                <div className="stat-hint">{nextBell ? `in ${minutesUntil(nextBell, clock.hhmm)} min · CAT` : 'No further bells queued'}</div>
-              </div>
-              <div className="stat">
-                <div className="stat-label"><Bell size={14} aria-hidden="true" /> Today's rings</div>
-                <div className="stat-value">{todayBells.length}</div>
-                <div className="stat-hint">Active start and end times</div>
-              </div>
-              <div className="stat">
-                <div className="stat-label"><FileSpreadsheet size={14} aria-hidden="true" /> Overrides</div>
-                <div className="stat-value">{overrideCount}</div>
-                <div className="stat-hint">Day-specific changes</div>
-              </div>
-              <div className="stat">
-                <div className="stat-label"><AlertCircle size={14} aria-hidden="true" /> Muted overrides</div>
-                <div className="stat-value">{mutedCount}</div>
-                <div className="stat-hint">Silenced for specific days</div>
-              </div>
-            </div>
             {schedule.defaultPeriods.length === 0 ? (
-              <EmptyState onImport={() => document.getElementById('import-btn')?.click()} />
+              <EmptyState onImport={() => importInputRef.current?.click()} />
             ) : (
-              <section className="section animate-in">
-                <ScheduleGrid schedule={schedule} selectedDay={selectedDay} onSelectDay={setSelectedDay} todayDay={todayDay} onToggle={(d, p, e) => void toggleBell(d, p, e)} onEdit={(day, periodNumber, startTime, endTime) => setEdit({ day, periodNumber, startTime, endTime })} onReset={(d, p) => void resetPeriod(d, p)} />
-              </section>
+              <TimetableBoard
+                schedule={schedule}
+                selectedDay={selectedDay}
+                onSelectDay={setSelectedDay}
+                todayDay={todayDay}
+                todayRings={todayBells.length}
+                onToggle={(d, p, e) => void toggleBell(d, p, e)}
+                onEdit={(day, periodNumber, startTime, endTime) => setEdit({ day, periodNumber, startTime, endTime })}
+                onReset={(d, p) => void resetPeriod(d, p)}
+                onAction={boardAction}
+              />
             )}
           </>
         )}
       </SidebarLayout>
 
-      {drawerOpen && <HelpDrawer messages={messages} busy={assistBusy} onSend={(p) => void sendPrompt(p)} onApprove={(d, a) => void approveDraft(d, a)} onClose={() => setDrawerOpen(false)} />}
+      <label id="import-btn" className="sr-only" style={{ cursor: 'pointer' }}>
+        Import Excel
+        <input ref={importInputRef} type="file" accept=".xlsx,.xls" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickImport(f); e.target.value = '' }} />
+      </label>
+
+      {drawerOpen && !drawerMinimized && <HelpDrawer messages={messages} busy={assistBusy} onSend={(p) => void sendPrompt(p)} onApprove={(d, a) => void approveDraft(d, a)} onMinimize={() => setDrawerMinimized(true)} onClose={() => setDrawerOpen(false)} />}
+      {drawerOpen && drawerMinimized && (
+        <button id="ask-help-btn" type="button" className="btn btn-primary drawer-reopen" onClick={() => setDrawerMinimized(false)}>
+          <HelpCircle size={18} aria-hidden="true" /> Ask For Help
+        </button>
+      )}
 
       {edit && (
         <EditPeriodModal day={edit.day} periodNumber={edit.periodNumber} startTime={edit.startTime} endTime={edit.endTime} onClose={() => setEdit(null)} onSave={saveEdit} onReset={() => resetPeriod(edit.day, edit.periodNumber)} />

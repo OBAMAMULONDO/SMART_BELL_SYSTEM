@@ -1,7 +1,11 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --green-700: #166534;
-  --green-600: #15803D;
-  --green-100: #DCFCE7;
+  --green-700: #047857;
+  --green-600: #059669;
+  --green-500: #10B981;
+  --green-100: #ECFDF5;
   --white: #FFFFFF;
   --page: #F8FAFC;
   --slate-600: #334155;
@@ -28,7 +32,8 @@
   --color-text-primary: var(--black);
   --color-text-secondary: var(--slate-600);
   --color-text-inverse: var(--white);
-  --color-focus: var(--green-700);
+  --color-focus: var(--green-600);
+  --color-accent-bright: var(--green-500);
   --color-error-bg: var(--red-100);
   --color-error-border: var(--red-400);
   --color-error-text: var(--red-800);
@@ -235,3 +240,35 @@ button:disabled { cursor: not-allowed; }
 }
 @keyframes spin { to { rotate: 360deg; } }
 .spinner { animation: spin 800ms linear infinite; }
+
+.dark {
+  --color-accent-solid: #059669;
+  --color-accent-hover: #10B981;
+  --color-accent-soft: #064E3B;
+  --color-accent-text: #FFFFFF;
+  --color-accent-bright: #10B981;
+  --color-bg-page: #0B132B;
+  --color-bg-surface: #131C35;
+  --color-bg-subtle: #0F172A;
+  --color-border: #334155;
+  --color-border-subtle: #1E293B;
+  --color-text-primary: #F8FAFC;
+  --color-text-secondary: #94A3B8;
+  --color-text-inverse: #0B132B;
+  --color-focus: #10B981;
+  --color-error-bg: #3B1219;
+  --color-error-border: #F87171;
+  --color-error-text: #FCA5A5;
+  --color-warning-bg: #3B2F0B;
+  --color-warning-border: #EAB308;
+  --color-warning-text: #FDE047;
+  --color-success-bg: #064E3B;
+  --color-success-border: #10B981;
+  --color-success-text: #A7F3D0;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+.dark .schedule-table td.is-today { background: #0F2E28; }
+.dark .nav-link[aria-current="page"], .dark .sidebar-link.is-active { color: #A7F3D0; }
