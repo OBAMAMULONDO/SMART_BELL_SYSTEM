@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Bell, BellOff, CheckCircle2, FileSpreadsheet, HelpCircle, Loader2, MoreVertical, Pencil, Plug, Trash2, Upload, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { AlertCircle, Bell, CheckCircle2, Clock, FileSpreadsheet, HelpCircle, Upload } from 'lucide-react'
 import Swal from 'sweetalert2'
 import { driver } from 'driver.js'
 import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
-import { api, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
-import { DAYS, HOURS, parseLantivExcel, resolveDay } from './lib/schedule'
 import 'driver.js/dist/driver.css'
-
-type Route = 'dashboard' | 'status' | 'settings' | 'login' | '404'
-type MenuKey = string | null
-
-interface EditState {
-  day: number
-  periodNumber: number
-  startTime: string
-  endTime: string
-}
+import { api, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
+import { DAYS, parseLantivExcel } from './lib/schedule'
+import { useFocusTrap } from './hooks/useFocusTrap'
+import { minutesUntil, useRwandaClock } from './hooks/useRwandaClock'
+import { AppShell, type Route } from './components/AppShell'
+import { ScheduleGrid } from './components/ScheduleGrid'
+import { EditPeriodModal } from './components/EditPeriodModal'
+import { HelpDrawer, type ChatMessage } from './components/HelpDrawer'
+import { SettingsPage } from './components/SettingsPage'
+import { StatusPage } from './components/StatusPage'
+import { LoginPage } from './components/LoginPage'
+import { EmptyState, ErrorState, LoadingState, NotFoundState } from './components/States'
 
 function routeFromPath(path: string): Route {
   if (path === '/' || path === '/dashboard') return 'dashboard'
@@ -26,6 +26,9 @@ function routeFromPath(path: string): Route {
   return '404'
 }
 
+interface EditState { day: number; periodNumber: number; startTime: string; endTime: string }
+interface ImportState { parsed: Schedule; fileName: string; clearOverrides: boolean }
+
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname))
   const [schedule, setSchedule] = useState<Schedule>({ defaultPeriods: [], dayOverrides: [] })
@@ -33,18 +36,20 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedDay, setSelectedDay] = useState(1)
-  const [menu, setMenu] = useState<MenuKey>(null)
   const [edit, setEdit] = useState<EditState | null>(null)
-  const [editError, setEditError] = useState<string | null>(null)
+  const [importState, setImportState] = useState<ImportState | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string; drafts?: Draft[] }[]>([])
-  const [prompt, setPrompt] = useState('')
+  const [messages, setMessages] = useState<ChatMessage[]>([])
   const [assistBusy, setAssistBusy] = useState(false)
   const [provider, setProvider] = useState('openai')
   const [apiKey, setApiKey] = useState('')
-  const [integration, setIntegration] = useState<{ configured: boolean; enabled: boolean; keyHint: string | null }>({ configured: false, enabled: false, keyHint: null })
+  const [integration, setIntegration] = useState({ configured: false, enabled: false, keyHint: null as string | null })
   const [savingKey, setSavingKey] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const importRef = useRef<HTMLDivElement>(null)
+  const clock = useRwandaClock()
+  useFocusTrap(importRef, () => setImportState(null), !!importState)
 
   const navigate = (next: Route) => {
     window.history.pushState({}, '', next === 'dashboard' ? '/' : `/${next}`)
@@ -61,14 +66,12 @@ function App() {
     setLoading(true)
     setError(null)
     try {
-      const params = new URLSearchParams(window.location.search)
-      const session = params.get('session')
-      if (session) {
+      if (new URLSearchParams(window.location.search).has('session')) {
         window.history.replaceState({}, '', window.location.pathname)
         setRoute('dashboard')
       }
       const [s, st] = await Promise.all([
-        api.getSchedule().catch((e) => { throw e }),
+        api.getSchedule(),
         api.getStatus().catch(() => null),
       ])
       setSchedule(s)
@@ -76,82 +79,95 @@ function App() {
       api.getIntegration(provider).then(setIntegration).catch(() => {})
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load schedule')
-    } finally {
-      setLoading(false)
-    }
+    } finally { setLoading(false) }
   }, [provider])
 
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!notice) return
+    const id = window.setTimeout(() => setNotice(null), 4000)
+    return () => window.clearTimeout(id)
+  }, [notice])
 
   useGSAP(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    gsap.from('.animate-in', { y: 8, opacity: 0, duration: 0.35, stagger: 0.04, ease: 'power1.out' })
+    gsap.from('.animate-in', { y: 8, opacity: 0, duration: 0.24, stagger: 0.08, ease: 'power1.out' })
   }, { scope: rootRef, dependencies: [route] })
 
-  const toggleTour = () => {
-    driver({
-      showProgress: true,
-      steps: [
-        { element: '#schedule-grid', popover: { title: 'Weekly timetable', description: 'Monday is the default template. Other days inherit unless overridden.' } },
-        { element: '#import-btn', popover: { title: 'Import Lantiv Excel', description: 'Upload a .xlsx/.xls timetable to populate the 10 chambers.' } },
-        { element: '#ask-help-btn', popover: { title: 'Ask For Help', description: 'Use the scoped assistant to draft schedule changes for approval.' } },
-      ],
-    }).drive()
+  const startTour = () => driver({
+    showProgress: true,
+    steps: [
+      { element: '#schedule-grid', popover: { title: 'Weekly timetable', description: 'Monday is the default template. Other days inherit unless overridden.' } },
+      { element: '#import-btn', popover: { title: 'Import Lantiv Excel', description: 'Upload a .xlsx/.xls timetable to populate the 10 chambers.' } },
+      { element: '#ask-help-btn', popover: { title: 'Ask For Help', description: 'Draft schedule changes and approve diffs before they apply.' } },
+    ],
+  }).drive()
+
+  const refresh = async () => {
+    const [s, st] = await Promise.all([api.getSchedule(), api.getStatus().catch(() => null)])
+    setSchedule(s); setStatus(st)
   }
 
-  const scopeToggle = async (day: number, periodNumber: number, currentEnabled: boolean, scope: 'day' | 'all') => {
+  const toggleBell = async (day: number, periodNumber: number, enabled: boolean) => {
+    const { isConfirmed, isDenied } = await Swal.fire({
+      title: enabled ? `Mute Chamber ${periodNumber}?` : `Unmute Chamber ${periodNumber}?`,
+      text: `Scope: ${DAYS[day - 1]} only or all days (Mon–Sun)`,
+      icon: 'warning',
+      showCancelButton: true,
+      showDenyButton: true,
+      confirmButtonText: `${DAYS[day - 1]} only`,
+      denyButtonText: 'All days',
+    })
     try {
-      if (scope === 'all') await api.updateDefault(periodNumber, { enabled: !currentEnabled })
-      else await api.putOverride({ dayOfWeek: day, periodNumber, customStart: null, customEnd: null, isMuted: currentEnabled })
-      setSchedule(await api.getSchedule())
+      if (isConfirmed) await api.putOverride({ dayOfWeek: day, periodNumber, customStart: null, customEnd: null, isMuted: enabled })
+      else if (isDenied) await api.updateDefault(periodNumber, { enabled: !enabled })
+      else return
+      await refresh()
+      setNotice(`Chamber ${periodNumber} updated`)
     } catch (e) { Swal.fire({ title: 'Update failed', text: String(e), icon: 'error' }) }
   }
 
-  const saveEdit = async (scope: 'day' | 'all') => {
-    if (!edit) return
-    if (!HOURS.test(edit.startTime) || !HOURS.test(edit.endTime) || edit.startTime >= edit.endTime) {
-      setEditError('Enter valid HH:MM times with start before end')
-      return
-    }
+  const saveEdit = async (start: string, end: string, scope: 'day' | 'all'): Promise<string | null> => {
+    if (!edit) return 'No period selected'
     try {
-      if (scope === 'all') await api.updateDefault(edit.periodNumber, { startTime: edit.startTime, endTime: edit.endTime })
-      else await api.putOverride({ dayOfWeek: edit.day, periodNumber: edit.periodNumber, customStart: edit.startTime, customEnd: edit.endTime, isMuted: false })
-      setSchedule(await api.getSchedule())
-      setEdit(null)
-      setEditError(null)
-      await Swal.fire({ title: 'Schedule saved', icon: 'success', timer: 1200, showConfirmButton: false })
-    } catch (e) { setEditError(String(e)) }
+      if (scope === 'all') await api.updateDefault(edit.periodNumber, { startTime: start, endTime: end })
+      else await api.putOverride({ dayOfWeek: edit.day, periodNumber: edit.periodNumber, customStart: start, customEnd: end, isMuted: false })
+      await refresh()
+      setNotice('Schedule saved')
+      return null
+    } catch (e) { return e instanceof Error ? e.message : String(e) }
   }
 
-  const handleImport = async (file: File) => {
+  const resetPeriod = async (day: number, periodNumber: number) => {
+    await api.deleteOverride(day, periodNumber)
+    await refresh()
+    setNotice(`Chamber ${periodNumber} reset to Monday default`)
+  }
+
+  const pickImport = async (file: File) => {
     try {
       Swal.fire({ title: 'Parsing Lantiv Excel timetable...', allowOutsideClick: false, didOpen: () => Swal.showLoading() })
       const parsed = await parseLantivExcel(file)
-      const { isConfirmed, value } = await Swal.fire({
-        title: 'Import Review',
-        html: `<div style="text-align:left">Parsed <b>10 chambers</b> from ${file.name}.<br/>Period 1: ${parsed.defaultPeriods[0].startTime}–${parsed.defaultPeriods[0].endTime}<br/>Period 10: ${parsed.defaultPeriods[9].startTime}–${parsed.defaultPeriods[9].endTime}<br/><br/>Apply to Monday default (all days)?</div>`,
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonText: 'Import as default (all days)',
-        input: 'checkbox',
-        inputValue: 1,
-        inputPlaceholder: 'Also clear day overrides',
-      })
-      if (!isConfirmed) { Swal.close(); return }
-      if (value) parsed.dayOverrides = []
-      const saved = await api.importSchedule(parsed)
-      setSchedule(saved)
-      await Swal.fire({ title: 'Timetable imported', icon: 'success', timer: 1200, showConfirmButton: false })
+      Swal.close()
+      setImportState({ parsed, fileName: file.name, clearOverrides: true })
     } catch (e) {
       Swal.fire({ title: 'Import failed', text: e instanceof Error ? e.message : String(e), icon: 'error' })
     }
   }
 
-  const sendPrompt = async () => {
-    if (!prompt.trim()) return
-    const text = prompt.trim()
+  const confirmImport = async () => {
+    if (!importState) return
+    const payload = importState.clearOverrides ? { ...importState.parsed, dayOverrides: [] } : importState.parsed
+    try {
+      await api.importSchedule(payload)
+      setSchedule(await api.getSchedule())
+      setImportState(null)
+      setNotice('Timetable imported')
+    } catch (e) { Swal.fire({ title: 'Import failed', text: String(e), icon: 'error' }) }
+  }
+
+  const sendPrompt = async (text: string) => {
     setMessages((m) => [...m, { role: 'user', text }])
-    setPrompt('')
     setAssistBusy(true)
     try {
       const res = await api.assist(text, provider, route)
@@ -161,213 +177,133 @@ function App() {
     } finally { setAssistBusy(false) }
   }
 
-  const approveDraft = async (draft: Draft, msgIndex: number, approve: boolean) => {
-    if (approve) {
-      try {
-        await api.applyDraft(draft)
-        setSchedule(await api.getSchedule())
-        setMessages((m) => m.map((item, i) => i === msgIndex ? { ...item, text: `${item.text}\n\nApproved & applied.` } : item))
-      } catch (e) {
-        Swal.fire({ title: 'Could not apply draft', text: String(e), icon: 'error' })
-        return
-      }
-    } else {
-      setMessages((m) => m.map((item, i) => i === msgIndex ? { ...item, text: `${item.text}\n\nRejected.` } : item))
-    }
+  const approveDraft = async (draft: Draft, approve: boolean) => {
+    if (!approve) { setMessages((m) => [...m, { role: 'assistant', text: 'Draft rejected. No schedule changes were applied.' }]); return }
+    try {
+      await api.applyDraft(draft)
+      await refresh()
+      setMessages((m) => [...m, { role: 'assistant', text: 'Approved & applied to the live schedule.' }])
+    } catch (e) { Swal.fire({ title: 'Could not apply draft', text: String(e), icon: 'error' }) }
   }
 
-  const saveIntegration = async () => {
+  const saveIntegration = async (e: FormEvent) => {
+    e.preventDefault()
     setSavingKey(true)
     try {
       const res = await api.saveIntegration(provider, apiKey, true)
-      setIntegration(res)
-      setApiKey('')
-      await Swal.fire({ title: 'Integration saved', text: `Connected ${res.keyHint}`, icon: 'success', timer: 1500, showConfirmButton: false })
-    } catch (e) { Swal.fire({ title: 'Save failed', text: String(e), icon: 'error' }) }
+      setIntegration(res); setApiKey('')
+      setNotice(`Connected ${res.keyHint}`)
+    } catch (err) { Swal.fire({ title: 'Save failed', text: String(err), icon: 'error' }) }
     finally { setSavingKey(false) }
   }
 
-  const renderActions = (day: number, p: DefaultPeriod & { overridden?: boolean }) => {
-    const key = `${day}-${p.periodNumber}`
-    return (
-      <div className="cell">
-        <span className="time">{p.startTime}–{p.endTime}</span>
-        {p.overridden && <span className="override-dot">Override</span>}
-        <div className="row" style={{ gap: 4 }}>
-          <button className={`icon-btn ${p.enabled ? 'on' : ''}`} title={p.enabled ? 'Mute bell' : 'Unmute bell'} onClick={() => void scopeToggle(day, p.periodNumber, p.enabled, 'day')}>
-            {p.enabled ? <Bell size={14} /> : <BellOff size={14} />}
-          </button>
-          <button className="icon-btn" title="Edit period" onClick={() => { setEdit({ day, periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime }); setEditError(null) }}>
-            <Pencil size={14} />
-          </button>
-          <div className="menu">
-            <button className="icon-btn" title="More options" onClick={() => setMenu(menu === key ? null : key)}><MoreVertical size={14} /></button>
-            {menu === key && (
-              <div className="menu-pop" onClick={() => setMenu(null)}>
-                <button onClick={() => void scopeToggle(day, p.periodNumber, p.enabled, 'all')}>Apply bell to all days</button>
-                <button onClick={() => { setEdit({ day, periodNumber: p.periodNumber, startTime: p.startTime, endTime: p.endTime }); setEditError(null) }}>Edit time / scope</button>
-                <button onClick={() => void api.deleteOverride(day, p.periodNumber).then(() => api.getSchedule()).then(setSchedule)}>Reset to Monday default</button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    )
-  }
+  const todayDay = clock.now.getDay() === 0 ? 7 : clock.now.getDay()
+  const [todayBells, setTodayBells] = useState<string[]>([])
+  useEffect(() => {
+    if (schedule.defaultPeriods.length === 0) { setTodayBells([]); return }
+    void api.getToday().then(setTodayBells).catch(() => setTodayBells([]))
+  }, [schedule, todayDay])
+  const nextBell = todayBells.find((t) => t >= clock.hhmm) || todayBells[0] || null
+  const mutedCount = schedule.dayOverrides.filter((o) => o.isMuted).length
+  const overrideCount = schedule.dayOverrides.length
 
   return (
     <div ref={rootRef}>
-      <header>
-        <div className="brand"><Bell size={20} /> Smart Bell System</div>
-        <nav>
-          {(['dashboard', 'status', 'settings'] as Route[]).map((r) => (
-            <button key={r} className={route === r ? 'active' : ''} onClick={() => navigate(r)}>
-              {r === 'dashboard' && <FileSpreadsheet size={15} />}
-              {r === 'status' && <CheckCircle2 size={15} />}
-              {r === 'settings' && <Plug size={15} />}
-              {r[0].toUpperCase() + r.slice(1)}
-            </button>
-          ))}
-        </nav>
-        <button className="btn-ghost" onClick={toggleTour}>Tour</button>
-        <button className="btn-ghost" onClick={() => navigate('login')}>Sign in</button>
-      </header>
-      <main>
-        {loading && <div className="card row animate-in"><Loader2 className="animate-spin" size={20} /> Loading schedule and device status...</div>}
-        {!loading && error && (
-          <div className="card status-error animate-in row">
-            <AlertCircle size={18} /> <span>{error}</span>
-            <button className="btn-primary" onClick={() => void load()}>Retry</button>
+      <AppShell route={route} navigate={navigate} onTour={startTour}>
+        {notice && (
+          <div className="banner banner-success animate-in" role="status" aria-live="polite" style={{ marginBottom: 20 }}>
+            <CheckCircle2 size={16} aria-hidden="true" /> {notice}
           </div>
         )}
+        {loading && <LoadingState label="Syncing timetable and device status..." />}
+        {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
+        {!loading && !error && route === '404' && <NotFoundState onHome={() => navigate('dashboard')} />}
+        {!loading && !error && route === 'login' && <LoginPage />}
+        {!loading && !error && route === 'settings' && (
+          <SettingsPage provider={provider} onProvider={(p) => { setProvider(p); api.getIntegration(p).then(setIntegration).catch(() => {}) }} apiKey={apiKey} onApiKey={setApiKey} integration={integration} saving={savingKey} onSave={saveIntegration} />
+        )}
+        {!loading && !error && route === 'status' && <StatusPage status={status} clock={clock} />}
         {!loading && !error && route === 'dashboard' && (
           <>
-            <div className="card row space animate-in">
+            <div className="page-header animate-in">
               <div>
-                <h2 style={{ margin: '0 0 4px' }}>Weekly Timetable</h2>
-                <div className="muted">Rwanda clock (Africa/Kigali) · Monday default + day overrides</div>
+                <p className="eyebrow">Dashboard · Africa/Kigali</p>
+                <h1>School bell schedule</h1>
+                <p className="subtitle">{clock.date} · <span className="tabular">{clock.time}</span> CAT · Monday is the weekly default template.</p>
               </div>
-              <div className="row">
-                <label className="btn-primary" id="import-btn" style={{ cursor: 'pointer' }}>
-                  <Upload size={15} /> Import Excel
-                  <input type="file" accept=".xlsx,.xls" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleImport(f); e.target.value = '' }} />
+              <div className="page-header-actions">
+                <label id="import-btn" className="btn btn-primary" style={{ cursor: 'pointer' }}>
+                  <Upload size={16} strokeWidth={2} aria-hidden="true" /> Import Excel
+                  <input type="file" accept=".xlsx,.xls" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickImport(f); e.target.value = '' }} />
                 </label>
               </div>
             </div>
-            <div id="schedule-grid" className="animate-in">
-              <div className="day-tabs">
-                {DAYS.map((d, i) => <button key={d} className={selectedDay === i+1 ? 'active' : ''} onClick={() => setSelectedDay(i+1)}>{d}</button>)}
+            <div className="stats animate-in">
+              <div className="stat stat-accent">
+                <div className="stat-label"><Clock size={14} aria-hidden="true" /> Next bell</div>
+                <div className="stat-value">{nextBell || '—'}</div>
+                <div className="stat-hint">{nextBell ? `in ${minutesUntil(nextBell, clock.hhmm)} min · CAT` : 'No further bells queued'}</div>
               </div>
+              <div className="stat">
+                <div className="stat-label"><Bell size={14} aria-hidden="true" /> Today's rings</div>
+                <div className="stat-value">{todayBells.length}</div>
+                <div className="stat-hint">Active start and end times</div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><FileSpreadsheet size={14} aria-hidden="true" /> Overrides</div>
+                <div className="stat-value">{overrideCount}</div>
+                <div className="stat-hint">Day-specific changes</div>
+              </div>
+              <div className="stat">
+                <div className="stat-label"><AlertCircle size={14} aria-hidden="true" /> Muted overrides</div>
+                <div className="stat-value">{mutedCount}</div>
+                <div className="stat-hint">Silenced for specific days</div>
+              </div>
+            </div>
+            {schedule.defaultPeriods.length === 0 ? (
+              <EmptyState onImport={() => document.getElementById('import-btn')?.click()} />
+            ) : (
+              <section className="section animate-in">
+                <ScheduleGrid schedule={schedule} selectedDay={selectedDay} onSelectDay={setSelectedDay} todayDay={todayDay} onToggle={(d, p, e) => void toggleBell(d, p, e)} onEdit={(day, periodNumber, startTime, endTime) => setEdit({ day, periodNumber, startTime, endTime })} onReset={(d, p) => void resetPeriod(d, p)} />
+              </section>
+            )}
+          </>
+        )}
+      </AppShell>
+
+      <button id="ask-help-btn" type="button" className="btn btn-primary fab" onClick={() => setDrawerOpen(true)}>
+        <HelpCircle size={18} strokeWidth={2} aria-hidden="true" /> Ask For Help
+      </button>
+      {drawerOpen && <HelpDrawer messages={messages} busy={assistBusy} onSend={(p) => void sendPrompt(p)} onApprove={(d, a) => void approveDraft(d, a)} onClose={() => setDrawerOpen(false)} />}
+
+      {edit && (
+        <EditPeriodModal day={edit.day} periodNumber={edit.periodNumber} startTime={edit.startTime} endTime={edit.endTime} onClose={() => setEdit(null)} onSave={saveEdit} onReset={() => resetPeriod(edit.day, edit.periodNumber)} />
+      )}
+
+      {importState && (
+        <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setImportState(null) }}>
+          <div className="dialog" ref={importRef} role="dialog" aria-modal="true" aria-labelledby="import-title">
+            <div className="dialog-head"><h3 id="import-title">Import review</h3></div>
+            <div className="dialog-body">
+              <p style={{ fontSize: '0.875rem' }}>Parsed 10 chambers from <strong>{importState.fileName}</strong>. Saving replaces the Monday default template.</p>
               <div className="table-wrap">
-                <table>
-                  <thead><tr><th className="sticky-col">Chamber</th>{DAYS.map((d) => <th key={d}>{d}</th>)}</tr></thead>
+                <table className="schedule-table" style={{ minWidth: 0 }}>
+                  <thead><tr><th scope="col">Chamber</th><th scope="col">Start</th><th scope="col">End</th></tr></thead>
                   <tbody>
-                    {schedule.defaultPeriods.map((p) => (
-                      <tr key={p.periodNumber}>
-                        <td className="sticky-col">{p.label}</td>
-                        {DAYS.map((d, i) => <td key={d}>{renderActions(i+1, { ...p, ...resolveDay(i+1, schedule).find((x)=>x.periodNumber===p.periodNumber) })}</td>)}
-                      </tr>
+                    {importState.parsed.defaultPeriods.map((p: DefaultPeriod) => (
+                      <tr key={p.periodNumber}><th scope="row" className="sticky-col">{p.label}</th><td className="tabular">{p.startTime}</td><td className="tabular">{p.endTime}</td></tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <div className="mobile-cards">
-                {resolveDay(selectedDay, schedule).map((p) => (
-                  <div className="mobile-card" key={p.periodNumber}>
-                    <div><b>{p.label}</b><div className="muted">{p.startTime}–{p.endTime}{p.overridden ? ' · Override' : ''}</div></div>
-                    {renderActions(selectedDay, p)}
-                  </div>
-                ))}
-              </div>
+              <label className="row" style={{ gap: 8, fontSize: '0.875rem' }}>
+                <input type="checkbox" checked={importState.clearOverrides} onChange={(e) => setImportState({ ...importState, clearOverrides: e.target.checked })} />
+                Clear existing day overrides
+              </label>
             </div>
-          </>
-        )}
-        {!loading && !error && route === 'status' && (
-          <div className="card animate-in">
-            <h2>Device Status</h2>
-            <div className="row"><b>Controller:</b> {String(status?.controllerId || 'unknown')} · <b>Firmware:</b> {String(status?.firmwareVersion || '-')} · <b>DB:</b> {String(status?.dbMode || '-')}</div>
-            <p className="muted">Timezone: {String(status?.timezone || 'Africa/Kigali')} · RTC sync: {String(status?.rtcSync ?? 'unknown')} · Master power: {String(status?.masterEnabled ?? 'unknown')}</p>
-            <p><b>Next scheduled bell:</b> {status?.nextBell ? `${status.nextBell} (CAT)` : 'No further bells queued'}</p>
-          </div>
-        )}
-        {!loading && !error && route === 'settings' && (
-          <div className="card animate-in">
-            <div className="row space"><h2 style={{ margin: 0 }}>Connect external parties / tools</h2><span className="muted">BYOK MCP assistant</span></div>
-            <p className="muted">Keys are encrypted with AES-256-GCM on the backend and never returned to the browser. Admin role only; per-tenant rate limit and audit log apply.</p>
-            {integration.configured && <div className="status-success row" style={{ marginBottom: 12 }}><CheckCircle2 size={16} /> Connected {integration.keyHint}</div>}
-            <div className="row">
-              <div className="field"><label htmlFor="provider">Provider</label>
-                <select id="provider" value={provider} onChange={(e) => { setProvider(e.target.value); api.getIntegration(e.target.value).then(setIntegration).catch(() => {}) }}>
-                  <option value="openai">OpenAI</option><option value="gemini">Gemini</option><option value="anthropic">Anthropic</option>
-                </select>
-              </div>
-              <div className="field" style={{ flex: 1 }}><label htmlFor="apikey">API key</label>
-                <input id="apikey" type="password" autoComplete="off" placeholder="Paste provider key (write-only)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-              </div>
-            </div>
-            <button className="btn-primary" disabled={savingKey || !apiKey} onClick={() => void saveIntegration()}>{savingKey ? 'Saving...' : 'Save encrypted key'}</button>
-          </div>
-        )}
-        {!loading && !error && route === 'login' && (
-          <div className="card animate-in" style={{ maxWidth: 440, margin: '40px auto' }}>
-            <h2>Sign in to Smart Bell</h2>
-            <p className="muted">OAuth callbacks redirect back to /dashboard with an HttpOnly session cookie.</p>
-            <div className="row">
-              <a className="btn-primary" href="/api/auth/google/start?next=/dashboard">Continue with Google</a>
-              <a className="btn-ghost" href="/api/auth/github/start?next=/dashboard">Continue with GitHub</a>
-            </div>
-          </div>
-        )}
-        {!loading && !error && route === '404' && (
-          <div className="card animate-in" style={{ maxWidth: 440, margin: '40px auto', textAlign: 'center' }}>
-            <h1 style={{ fontSize: 64, margin: 0 }}>404</h1>
-            <p>This schedule page doesn't exist.</p>
-            <button className="btn-primary" onClick={() => navigate('dashboard')}>Back to Dashboard</button>
-          </div>
-        )}
-      </main>
-      <button id="ask-help-btn" className="btn-primary fab" onClick={() => setDrawerOpen(true)}><HelpCircle size={16} /> Ask For Help</button>
-      {drawerOpen && (
-        <aside className="drawer" aria-label="Ask For Help">
-          <div className="drawer-head"><b>Ask For Help</b><button className="icon-btn" onClick={() => setDrawerOpen(false)} aria-label="Close"><X size={16} /></button></div>
-          <div className="drawer-body">
-            <p className="muted">Scoped to Smart Bell timetables, overrides, device status, and docs. Nothing changes live until you approve a diff.</p>
-            {messages.map((m, i) => (
-              <div key={i}>
-                <div className={`chat-msg ${m.role}`}><b>{m.role === 'user' ? 'You' : 'Assistant'}:</b> {m.text}</div>
-                {(m.drafts || []).map((d, j) => (
-                  <div className="diff-card" key={j}>
-                    <b>Proposed change:</b> {d.action === 'update_default' ? `All days · Chamber ${d.periodNumber}` : `${DAYS[(d.dayOfWeek || 1)-1]} · Chamber ${d.periodNumber}`}
-                    <div>{JSON.stringify(d.patch)}</div>
-                    <div className="row" style={{ marginTop: 8 }}>
-                      <button className="btn-primary" onClick={() => void approveDraft(d, i, true)}>Approve & Apply</button>
-                      <button className="btn-ghost" onClick={() => void approveDraft(d, i, false)}>Reject</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-          <div className="drawer-body" style={{ borderTop: '1px solid var(--border)', padding: 12 }}>
-            <div className="row">
-              <input aria-label="Ask a question" style={{ flex: 1, border: '1px solid var(--border)', borderRadius: 6, padding: 9 }} placeholder="e.g. mute period 3 on day 2" value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void sendPrompt() }} />
-              <button className="btn-primary" disabled={assistBusy} onClick={() => void sendPrompt()}>{assistBusy ? <Loader2 size={16} className="animate-spin" /> : 'Send'}</button>
-            </div>
-          </div>
-        </aside>
-      )}
-      {edit && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <div className="row space"><h3>Edit Chamber {edit.periodNumber} · {DAYS[edit.day - 1]}</h3><button className="icon-btn" onClick={() => setEdit(null)}><X size={16} /></button></div>
-            <div className="status-warn" style={{ marginBottom: 12 }}>Choose whether this change applies to {DAYS[edit.day - 1]} only or all days (Mon–Sun).</div>
-            <div className="field"><label htmlFor="start">Start time</label><input id="start" className={editError ? 'invalid' : ''} value={edit.startTime} onChange={(e) => setEdit({ ...edit, startTime: e.target.value })} /></div>
-            <div className="field"><label htmlFor="end">End time</label><input id="end" className={editError ? 'invalid' : ''} value={edit.endTime} onChange={(e) => setEdit({ ...edit, endTime: e.target.value })} /></div>
-            {editError && <div className="status-error" style={{ marginBottom: 12 }}>{editError}</div>}
-            <div className="row">
-              <button className="btn-primary" onClick={() => void saveEdit('day')}>This day only</button>
-              <button className="btn-ghost" onClick={() => void saveEdit('all')}>All days</button>
-              <button className="btn-ghost" onClick={() => void api.deleteOverride(edit.day, edit.periodNumber).then(() => api.getSchedule()).then(setSchedule)}><Trash2 size={14} /> Reset default</button>
+            <div className="dialog-foot">
+              <button type="button" className="btn btn-primary" onClick={() => void confirmImport()}>Import timetable</button>
+              <button type="button" className="btn" onClick={() => setImportState(null)}>Cancel</button>
             </div>
           </div>
         </div>
