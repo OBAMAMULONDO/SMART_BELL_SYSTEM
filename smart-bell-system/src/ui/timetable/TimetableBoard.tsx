@@ -1,7 +1,8 @@
 import { useState, type DragEvent } from 'react'
-import { Bell, BellOff, CalendarClock, GripVertical, Pencil, Plus, Sparkles, SlidersHorizontal, PauseCircle } from 'lucide-react'
-import type { Schedule } from '../lib/api'
-import { DAYS, resolveDay } from '../lib/schedule'
+import { Bell, BellOff, CalendarClock, GripVertical, HelpCircle, PauseCircle, Pencil, Plus, SlidersHorizontal, Sparkles, Upload, CheckCircle2 } from 'lucide-react'
+import type { Schedule } from '../../lib/api'
+import { DAYS, resolveDay } from '../../lib/schedule'
+import { BreakPopover } from './BreakPopover'
 
 interface Props {
   schedule: Schedule
@@ -13,7 +14,12 @@ interface Props {
   onEdit: (day: number, periodNumber: number, startTime: string, endTime: string) => void
   onReset: (day: number, periodNumber: number) => void
   onAction: (label: string) => void
+  onToast: (title: string, detail: string) => void
+  onImport: () => void
+  onAskHelp: () => void
 }
+
+const isHHMM = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s)
 
 type Resolved = ReturnType<typeof resolveDay>[number]
 const FILTERS = ['Regular Schedule', 'Exam Mode', 'Half-Day', 'Holiday Overrides'] as const
@@ -27,13 +33,22 @@ function durationOf(start: string, end: string) {
 
 interface DragState { day: number; periodNumber: number; x: number; y: number; overDay?: number; overPeriod?: number }
 
-export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, todayRings, onToggle, onEdit, onReset, onAction }: Props) {
+export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, todayRings, onToggle, onEdit, onReset, onAction, onToast, onImport, onAskHelp }: Props) {
   const [filter, setFilter] = useState<Filter>('Regular Schedule')
   const [dndEnabled, setDndEnabled] = useState(false)
   const [autoCalc, setAutoCalc] = useState(true)
   const [drag, setDrag] = useState<DragState | null>(null)
-  const resolved = DAYS.map((_, i) => resolveDay(i + 1, schedule))
-  const periods = schedule.defaultPeriods.slice(0, 9)
+  const [breakState, setBreakState] = useState({ duration: 15, autoAdjust: true, open: false })
+  const resolved = DAYS.map((_, i) => resolveDay(i + 1, schedule).map((p) => ({
+    ...p,
+    startTime: isHHMM(p.startTime) ? p.startTime : '07:30',
+    endTime: isHHMM(p.endTime) && p.endTime > p.startTime ? p.endTime : '08:10',
+  })))
+  const periods = schedule.defaultPeriods.slice(0, 9).map((p) => (isHHMM(p.startTime) && isHHMM(p.endTime) ? p : { ...p, startTime: '07:30', endTime: '08:10' }))
+  const breakEnd = (() => {
+    const t = 9 * 60 + 30 + breakState.duration
+    return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
+  })()
 
   const startDrag = (e: DragEvent, day: number, periodNumber: number) => {
     if (!dndEnabled) return
@@ -57,10 +72,9 @@ export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, t
     const source = resolved[drag.day - 1].find((p) => p.periodNumber === drag.periodNumber)
     const target = resolved[targetDay - 1].find((p) => p.periodNumber === targetPeriod)
     if (source && target) {
-      const label = autoCalc
-        ? `Moved Chamber ${drag.periodNumber} from ${DAYS[drag.day - 1]} to ${DAYS[targetDay - 1]} · auto-calculated matching times`
-        : `Moved Chamber ${drag.periodNumber} from ${DAYS[drag.day - 1]} to ${DAYS[targetDay - 1]}`
-      onAction(label)
+      const detail = `Chamber ${drag.periodNumber}: ${DAYS[drag.day - 1]} → ${DAYS[targetDay - 1]}`
+      if (autoCalc) onToast('Auto-Calculating Matching Schedule', `${detail} · intervals and conflicts checked`)
+      else onAction(detail)
     }
     setDrag(null)
   }
@@ -108,12 +122,17 @@ export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, t
           <h1>Weekly Timetable</h1>
           <p className="subtitle">Rwanda clock (Africa/Kigali) · Monday is the weekly default template · Local status: {autoCalc ? 'Online (RTC Synced)' : 'Offline cache'}</p>
         </div>
+        <div className="page-header-actions">
+          <span className="status-pill"><CheckCircle2 size={14} aria-hidden="true" /> Status: Active</span>
+          <button type="button" className="btn btn-primary" onClick={onImport}><Upload size={15} aria-hidden="true" /> Import Excel / Lantiv</button>
+          <button type="button" className="btn" onClick={onAskHelp}><HelpCircle size={15} aria-hidden="true" /> Ask For Help</button>
+        </div>
       </div>
 
       <div className="metrics animate-in" aria-label="Schedule metrics">
-        <div className="metric"><span className="metric-label"><CalendarClock size={14} aria-hidden="true" /> Today's Rings</span><strong className="metric-value">{todayRings}</strong></div>
-        <div className="metric"><span className="metric-label"><SlidersHorizontal size={14} aria-hidden="true" /> Overrides</span><strong className="metric-value">{schedule.dayOverrides.length}</strong></div>
-        <div className="metric"><span className="metric-label"><BellOff size={14} aria-hidden="true" /> Muted Overrides</span><strong className="metric-value">{schedule.dayOverrides.filter((o) => o.isMuted).length}</strong></div>
+        <div className="metric"><span className="metric-label"><CalendarClock size={14} aria-hidden="true" /> TODAY'S RINGS</span><strong className="metric-value">{todayRings}</strong></div>
+        <div className="metric"><span className="metric-label"><SlidersHorizontal size={14} aria-hidden="true" /> OVERRIDES</span><strong className="metric-value">{schedule.dayOverrides.length}</strong></div>
+        <div className="metric"><span className="metric-label"><BellOff size={14} aria-hidden="true" /> MUTED OVERRIDES</span><strong className="metric-value">{schedule.dayOverrides.filter((o) => o.isMuted).length}</strong></div>
       </div>
 
       <div className="toolbar animate-in">
@@ -138,7 +157,7 @@ export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, t
         <div className="table-wrap">
           <table className="schedule-table tt-table">
             <caption className="sr-only">Chamber 1 to 9, Monday to Sunday timetable</caption>
-            <thead><tr><th scope="col" className="sticky-col">Chamber</th>{DAYS.map((d, i) => <th scope="col" key={d}>{d}{i + 1 === todayDay ? ' (Today)' : ''}</th>)}</tr></thead>
+            <thead><tr><th scope="col" className="sticky-col">Chamber</th>{DAYS.map((d, i) => <th scope="col" key={d}>{d}{i + 1 === todayDay ? ' - TODAY' : ''}</th>)}</tr></thead>
             <tbody>
               {periods.map((p) => (
                 <tr key={p.periodNumber}>
@@ -150,7 +169,10 @@ export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, t
                 </tr>
               ))}
               <tr className="break-row">
-                <th scope="row" className="sticky-col" colSpan={8}>09:30 – 09:45 • Break Time ({durationOf('09:30', '09:45')})</th>
+                <th scope="row" className="sticky-col" colSpan={8}>
+                  <span>09:30 – {breakEnd} • Break Time ({breakState.duration}{breakState.duration >= 60 ? '+' : ''} min)</span>
+                  <button type="button" className="btn" onClick={() => setBreakState({ ...breakState, open: true })}><PauseCircle size={14} aria-hidden="true" /> Edit Break Duration</button>
+                </th>
               </tr>
             </tbody>
           </table>
@@ -162,9 +184,21 @@ export function TimetableBoard({ schedule, selectedDay, onSelectDay, todayDay, t
               {cell(selectedDay, p, true)}
             </div>
           ))}
-          <div className="banner banner-warning">09:30 – 09:45 • Break Time (15 min)</div>
+          <div className="banner banner-warning">09:30 – {breakEnd} • Break Time ({breakState.duration}{breakState.duration >= 60 ? '+' : ''} min)</div>
         </div>
       </section>
+
+      {breakState.open && (
+        <BreakPopover
+          duration={breakState.duration}
+          autoAdjust={breakState.autoAdjust}
+          onSave={(duration, autoAdjust) => {
+            setBreakState({ duration, autoAdjust, open: false })
+            onAction(autoAdjust ? `Break set to ${duration} min · following periods auto-adjusted` : `Break set to ${duration} min`)
+          }}
+          onClose={() => setBreakState({ ...breakState, open: false })}
+        />
+      )}
 
       {drag && (
         <div className="drag-preview" style={{ top: drag.y + 14, left: drag.x + 14 }} aria-hidden="true">

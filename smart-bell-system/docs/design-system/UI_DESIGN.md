@@ -1,5 +1,7 @@
 # UI Design System — Smart School Bell System
 
+> Consolidated spec. Where this file conflicts with `docs/SYSTEM_OVERRIDE.md`, the override wins (emerald `#059669`/`#10B981`, mint `#ECFDF5`, dark navy `#0B132B`/`#131C35`, folder ownership in `src/design/` and `src/ui/`).
+
 ## 1. Visual Identity & Color Palette
 The interface uses a **flat, high-contrast design** centered around **Green**, **White**, and **Black**.
 * **Strict Rule:** **No linear gradients or radial gradients** anywhere in the UI. Depth is created solely with flat surface shifts and crisp `1px` borders.

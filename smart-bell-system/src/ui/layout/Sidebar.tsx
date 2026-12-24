@@ -35,7 +35,7 @@ const navItems: { id: Route; label: string; icon: typeof Bell }[] = [
 
 const secondaryNav: { id: Route; label: string; icon: typeof Bell }[] = [
   { id: 'dashboard', label: 'Excel Import', icon: FileSpreadsheet },
-  { id: 'status', label: 'Device Status', icon: Activity },
+  { id: 'status', label: 'Device status', icon: Activity },
 ]
 
 export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThemeToggle, children }: Props) {

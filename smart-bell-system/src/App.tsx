@@ -2,23 +2,23 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2, HelpCircle } from 'lucide-react'
 import Swal from 'sweetalert2'
 import { driver } from 'driver.js'
-import gsap from 'gsap'
 import { useGSAP } from '@gsap/react'
+import { animateEntrance } from './design/motion'
 import 'driver.js/dist/driver.css'
 import { api, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
 import { DAYS, parseLantivExcel } from './lib/schedule'
 import { useFocusTrap } from './hooks/useFocusTrap'
-import { useTheme } from './hooks/useTheme'
+import { useTheme } from './design/themes'
 import { useRwandaClock } from './hooks/useRwandaClock'
-import { TimetableBoard } from './components/TimetableBoard'
-import { SidebarLayout } from './components/Sidebar'
-import type { Route } from './components/AppShell'
-import { EditPeriodModal } from './components/EditPeriodModal'
-import { HelpDrawer, type ChatMessage } from './components/HelpDrawer'
-import { SettingsPage } from './components/SettingsPage'
-import { StatusPage } from './components/StatusPage'
-import { LoginPage } from './components/LoginPage'
-import { EmptyState, ErrorState, LoadingState, NotFoundState } from './components/States'
+import { TimetableBoard } from './ui/timetable/TimetableBoard'
+import { SidebarLayout } from './ui/layout/Sidebar'
+import type { Route } from './ui/layout/AppShell'
+import { EditPeriodModal } from './ui/overlays/EditPeriodModal'
+import { HelpDrawer, type ChatMessage } from './ui/overlays/HelpDrawer'
+import { SettingsPage } from './ui/layout/SettingsPage'
+import { StatusPage } from './ui/layout/StatusPage'
+import { LoginPage } from './ui/layout/LoginPage'
+import { EmptyState, ErrorState, LoadingState, NotFoundState } from './ui/states/States'
 
 function routeFromPath(path: string): Route {
   if (path === '/' || path === '/dashboard') return 'dashboard'
@@ -49,6 +49,7 @@ function App() {
   const [integration, setIntegration] = useState({ configured: false, enabled: false, keyHint: null as string | null })
   const [savingKey, setSavingKey] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ title: string; detail: string } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const importRef = useRef<HTMLDivElement>(null)
   const clock = useRwandaClock()
@@ -93,10 +94,14 @@ function App() {
     const id = window.setTimeout(() => setNotice(null), 4000)
     return () => window.clearTimeout(id)
   }, [notice])
+  useEffect(() => {
+    if (!toast) return
+    const id = window.setTimeout(() => setToast(null), 4000)
+    return () => window.clearTimeout(id)
+  }, [toast])
 
   useGSAP(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    gsap.from('.animate-in', { y: 8, opacity: 0, duration: 0.24, stagger: 0.08, ease: 'power1.out' })
+    animateEntrance('.animate-in', rootRef.current)
   }, { scope: rootRef, dependencies: [route] })
 
   const startTour = () => driver({
@@ -246,6 +251,9 @@ function App() {
                 onEdit={(day, periodNumber, startTime, endTime) => setEdit({ day, periodNumber, startTime, endTime })}
                 onReset={(d, p) => void resetPeriod(d, p)}
                 onAction={boardAction}
+                onToast={(title, detail) => setToast({ title, detail })}
+                onImport={() => importInputRef.current?.click()}
+                onAskHelp={() => { setDrawerMinimized(false); setDrawerOpen(true) }}
               />
             )}
           </>
@@ -256,6 +264,13 @@ function App() {
         Import Excel
         <input ref={importInputRef} type="file" accept=".xlsx,.xls" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pickImport(f); e.target.value = '' }} />
       </label>
+
+      {toast && (
+        <div className="toast animate-in" role="status" aria-live="polite">
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <div><strong>{toast.title}</strong><div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>{toast.detail}</div></div>
+        </div>
+      )}
 
       {drawerOpen && !drawerMinimized && <HelpDrawer messages={messages} busy={assistBusy} onSend={(p) => void sendPrompt(p)} onApprove={(d, a) => void approveDraft(d, a)} onMinimize={() => setDrawerMinimized(true)} onClose={() => setDrawerOpen(false)} />}
       {drawerOpen && drawerMinimized && (

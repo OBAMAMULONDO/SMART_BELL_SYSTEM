@@ -1,5 +1,5 @@
 import { Activity, Clock, Radio, ShieldCheck } from 'lucide-react'
-import { minutesUntil } from '../hooks/useRwandaClock'
+import { minutesUntil } from '../../hooks/useRwandaClock'
 
 interface Props {
   status: Record<string, unknown> | null

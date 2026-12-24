@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 import { Minus, Send, Sparkles, X } from 'lucide-react'
-import { useFocusTrap } from '../hooks/useFocusTrap'
-import type { Draft } from '../lib/api'
-import { DAYS } from '../lib/schedule'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
+import type { Draft } from '../../lib/api'
+import { DAYS } from '../../lib/schedule'
 
 export interface ChatMessage { role: 'user' | 'assistant'; text: string; drafts?: Draft[] }
 
