@@ -6,6 +6,7 @@ import { scheduleRouter } from './routes/schedule.js';
 import { authRouter } from './routes/auth.js';
 import { statusRouter } from './routes/status.js';
 import { mcpRouter } from './routes/mcp.js';
+import { timetableRouter } from './routes/timetables.js';
 
 export async function createApp() {
   const app = express();
@@ -27,6 +28,7 @@ export async function createApp() {
   app.use('/api', statusRouter);
   app.use('/api', scheduleRouter);
   app.use('/api', mcpRouter);
+  app.use('/api', timetableRouter);
 
   app.use((err, _req, res, _next) => {
     console.error(err);

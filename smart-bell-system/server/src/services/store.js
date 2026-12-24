@@ -1,8 +1,10 @@
+import mongoose from 'mongoose';
 import { dbMode } from '../config/db.js';
 import { DefaultPeriod, DayOverride } from '../models/Schedule.js';
 import { AiIntegration } from '../models/AiIntegration.js';
 import { AiUsageBucket, AiActionAuditLog } from '../models/AiAudit.js';
 import { User } from '../models/User.js';
+import { Timetable } from '../models/Timetable.js';
 
 const mem = {
   defaults: [],
@@ -11,6 +13,7 @@ const mem = {
   users: [],
   usage: [],
   audit: [],
+  timetables: [],
 };
 
 const key = (o) => JSON.stringify(o);
@@ -97,6 +100,39 @@ export const store = {
     const record = { _id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, ...user };
     mem.users.push(record);
     return record;
+  },
+  async listTimetables(tenantId) {
+    if (dbMode === 'mongo') return Timetable.find({ tenantId }).sort({ updatedAt: -1 }).lean();
+    return mem.timetables.filter((t) => t.tenantId === tenantId).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  },
+  async getTimetable(tenantId, id) {
+    if (dbMode === 'mongo') return Timetable.findOne({ tenantId, _id: id }).lean().catch(() => null);
+    return mem.timetables.find((t) => t.tenantId === tenantId && String(t._id) === String(id)) || null;
+  },
+  async saveTimetable(record) {
+    if (dbMode === 'mongo') {
+      const id = record._id || new mongoose.Types.ObjectId();
+      const doc = await Timetable.findOneAndUpdate(
+        { tenantId: record.tenantId, _id: id },
+        { $set: { ...record, _id: id, updatedAt: new Date() } },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      ).lean();
+      return doc;
+    }
+    const id = String(record._id || `tt-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const now = new Date().toISOString();
+    const value = { ...record, _id: id, updatedAt: now, createdAt: record.createdAt || now };
+    upsert(mem.timetables, (t) => String(t._id) === id, value);
+    return value;
+  },
+  async deleteTimetable(tenantId, id) {
+    if (dbMode === 'mongo') {
+      const result = await Timetable.deleteOne({ tenantId, _id: id });
+      return result.deletedCount > 0;
+    }
+    const before = mem.timetables.length;
+    mem.timetables = mem.timetables.filter((t) => !(t.tenantId === tenantId && String(t._id) === String(id)));
+    return mem.timetables.length < before;
   },
   async addAudit(entry) {
     if (dbMode === 'mongo') return (await AiActionAuditLog.create(entry)).toObject();
