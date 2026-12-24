@@ -17,7 +17,7 @@ function actorOf(req) {
   return String(req.user?.email || req.user?.id || req.user?.name || 'system');
 }
 
-async function record(tenantId, actor, action, entityType, entityId, before = null, after = null, detail = {}) {
+export async function record(tenantId, actor, action, entityType, entityId, before = null, after = null, detail = {}) {
   await store.recordAudit({ tenantId, actor, actorId: actor, action, entityType, entityId: String(entityId || ''), before, after, detail });
 }
 
@@ -32,7 +32,7 @@ export async function validateFull(tenantId, tt) {
   return validateWorkspace(await buildWorkspace(tenantId, tt));
 }
 
-function baseTimetable(tenantId, input = {}) {
+export function baseTimetable(tenantId, input = {}) {
   const base = createTimetable(tenantId, input);
   return {
     ...base,

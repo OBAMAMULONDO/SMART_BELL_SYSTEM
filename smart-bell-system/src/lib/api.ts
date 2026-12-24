@@ -170,4 +170,84 @@ export const api = {
     request<{ requirements: Requirement[] }>(`/api/timetables/requirements/${encodeURIComponent(classId)}`, {
       method: 'PUT', body: JSON.stringify({ requirements }),
     }),
+  getTimetableCatalog: () =>
+    request<{ timetables: Record<string, unknown>[]; versions: VersionRecord[]; bell: BellStatus }>('/api/timetables/catalog'),
+  createTimetableVersioned: (body: Record<string, unknown>) =>
+    request<{ timetable: Record<string, unknown>; workspace: Workspace; conflicts: SConflict[] }>('/api/timetables/versions', {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  loadTimetableVersioned: (id: string) =>
+    request<{ timetable: Record<string, unknown>; workspace: Workspace; validation: { blocking: SConflict[]; conflicts: SConflict[] }; versions: VersionRecord[] }>(`/api/timetables/versions/${id}`),
+  saveTimetableVersioned: (id: string, body: Record<string, unknown>) =>
+    request<{ timetable: Record<string, unknown>; workspace: Workspace; conflicts: SConflict[] }>(`/api/timetables/versions/${id}`, {
+      method: 'PUT', body: JSON.stringify(body),
+    }),
+  publishTimetableVersioned: (id: string, expectedVersion?: number) =>
+    request<{ version: VersionRecord; timetable: Record<string, unknown>; checksum: string; conflicts: SConflict[] }>(`/api/timetables/versions/${id}/publish`, {
+      method: 'POST', body: JSON.stringify({ expectedVersion }),
+    }),
+  timetableAction: (id: string, action: 'duplicate' | 'rename' | 'archive', body: Record<string, unknown>) =>
+    request<{ timetable: Record<string, unknown> }>(`/api/timetables/versions/${id}/${action}`, {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  restoreVersion: (versionId: string, publish = false) =>
+    request<{ timetable: Record<string, unknown>; version?: VersionRecord }>(`/api/timetables/versions/restore/${versionId}`, {
+      method: 'POST', body: JSON.stringify({ publish }),
+    }),
+  previewTimeChange: (id: string, body: Record<string, unknown>) =>
+    request<{ requiresConfirmation?: boolean; preview?: Record<string, unknown>; applied?: boolean }>(`/api/timetables/versions/${id}/time-change`, {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  previewPeriodChange: (id: string, body: Record<string, unknown>) =>
+    request<{ requiresConfirmation?: boolean; preview?: Record<string, unknown>; applied?: boolean }>(`/api/timetables/versions/${id}/period-change`, {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  validateMove: (id: string, body: Record<string, unknown>) =>
+    request<{ allowed: boolean; severity: string; conflicts: SConflict[]; blocking: SConflict[] }>(`/api/timetables/versions/${id}/validate`, {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  importTimetableExcel: (body: Record<string, unknown>) =>
+    request<{ requiresConfirmation?: boolean; preview?: Record<string, unknown>; timetable?: Record<string, unknown>; conflicts?: SConflict[]; summary?: Record<string, number> }>('/api/timetables/versions/import', {
+      method: 'POST', body: JSON.stringify(body),
+    }),
+  getBellStatus: () => request<BellStatus>('/api/bell/status'),
+  setActiveBellSchedule: (timetableId: string, version: number) =>
+    request<{ bell: BellStatus }>('/api/bell/activate', { method: 'POST', body: JSON.stringify({ timetableId, version }) }),
+  syncBellDevice: (body: Record<string, unknown>) =>
+    request<{ bell: BellStatus }>('/api/bell/sync', { method: 'POST', body: JSON.stringify(body) }),
+  getAuditEvents: (limit = 100) =>
+    request<{ events: AuditEvent[] }>(`/api/audit?limit=${limit}`),
+}
+
+export interface VersionRecord {
+  _id: string
+  timetableId?: string
+  version: number
+  name: string
+  checksum: string
+  publishedAt: string
+  publishedBy: string
+  restorationOf?: number | null
+}
+
+export interface BellStatus {
+  active: Record<string, unknown>
+  device: Record<string, unknown>
+  schedule: { timetableId: string; version: number; checksum: string; days: Record<string, unknown[]>; timezone: string } | null
+  synchronized: boolean
+  pending: boolean
+  upcoming: { eventId: string; type: string; title: string; startTime: string; day: string; minutesUntil: number }[]
+  timezone: string
+}
+
+export interface AuditEvent {
+  _id: string
+  action: string
+  actor: string
+  entityType: string
+  entityId: string
+  createdAt: string
+  before?: unknown
+  after?: unknown
+  detail?: Record<string, unknown>
 }

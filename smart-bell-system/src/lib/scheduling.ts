@@ -82,6 +82,8 @@ export interface Occurrence {
   startPeriodId: string
   duration: number
   overrides: { qualificationOverride?: boolean; workloadOverride?: boolean; subjectArchiveOverride?: boolean; reason?: string; actor?: string }
+  startTime?: string
+  endTime?: string
   createdAt?: string
 }
 

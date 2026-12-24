@@ -15,6 +15,7 @@ import {
 } from '../services/versioningService.js';
 import { validateWorkspace, validateCandidate, evaluateSlots, normalizeWorkspace } from '../services/schedulingEngine.js';
 import { calculateTimes } from '../services/timetableEngine.js';
+import { importExcelTimetable } from '../services/importService.js';
 
 export const versioningRouter = Router();
 versioningRouter.use(requireAuth);
@@ -42,6 +43,11 @@ versioningRouter.get('/timetables/catalog', async (req, res) => {
 versioningRouter.post('/timetables/versions', async (req, res) => {
   const created = await createTimetableVersioned(req.user.tenantId, req.body || {}, actor(req));
   res.status(201).json({ ...created, conflicts: validateWorkspace(created.workspace).conflicts });
+});
+
+versioningRouter.post('/timetables/versions/import', async (req, res) => {
+  const result = await importExcelTimetable(req.user.tenantId, req.body || {}, actor(req), req.body?.confirm === true);
+  res.status(result.status || 200).json(result);
 });
 
 versioningRouter.get('/timetables/versions/:id/versions', async (req, res) => {

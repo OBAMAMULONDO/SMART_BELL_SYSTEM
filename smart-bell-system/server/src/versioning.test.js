@@ -202,6 +202,34 @@ check('13. rename, duplicate and archive work on saved timetables', () => {
   assert.equal(archived.body.timetable.archived, true);
 });
 
+const excelPayload = {
+  name: 'Excel Imported Timetable',
+  academicPeriod: 'Term 1 2026',
+  startTime: '07:00',
+  endTime: '08:20',
+  autoCalculate: false,
+  days: [{ id: 'day-1', dayOfWeek: 1, label: 'Monday', enabled: true }],
+  periods: [{ id: 'p1', name: 'Period 1', startTime: '07:00', endTime: '07:40', order: 0, enabled: true }],
+  breaks: [],
+  classes: [{ id: 'cls-xls', name: 'Class 11-XLS', code: '', curriculumId: null, status: 'active' }],
+  rooms: [{ id: 'r-xls', name: 'Room X', capacity: 30, type: 'Lecture', isActive: true }],
+  subjects: [{ id: 'subj-xls', name: 'Excel Subject' }],
+  teachers: [{ id: 'tchr-xls', fullName: 'Excel Teacher' }],
+  qualifications: [{ teacherId: 'tchr-xls', subjectId: 'subj-xls' }],
+  occurrences: [{ id: 'occ-xls', classId: 'cls-xls', subjectId: 'subj-xls', teacherId: 'tchr-xls', roomId: 'r-xls', dayId: 'day-1', startPeriodId: 'p1', duration: 1, startTime: '07:00', endTime: '07:40' }],
+};
+const importPreview = await post('/api/timetables/versions/import', excelPayload);
+const importSaved = await post('/api/timetables/versions/import', { ...excelPayload, confirm: true });
+const bellAfterImport = await get('/api/bell/status');
+check('14. Excel timetable import previews conflicts, saves draft with actual times, never changes active bell', () => {
+  assert.equal(importPreview.status, 200);
+  assert.equal(importPreview.body.requiresConfirmation, true);
+  assert.equal(importSaved.status, 201, JSON.stringify(importSaved.body));
+  assert.equal(importSaved.body.workspace.occurrences[0].startTime, '07:00');
+  assert.equal(bellAfterImport.body.active.version, 1);
+  assert.equal(bellAfterImport.body.schedule.checksum, pubV1.body.checksum);
+});
+
 console.log(`versioning.test.js: ${results.length} checks passed`);
 console.log(results.map((r) => `  - ${r}`).join('\n'));
 server.close();
