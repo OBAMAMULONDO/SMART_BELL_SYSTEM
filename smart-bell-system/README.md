@@ -146,3 +146,25 @@ _(If running a separate Express backend, navigate to your server folder, run `np
 
 ### a very critical file to keep in mind
 - [`docs/KEEPMIND.md`](docs/KEEPMIND.md) - Talks on what to keep in mind usage of git command to keep the project alive and running
+
+---
+
+## Backend (MongoDB)
+
+```bash
+cd server
+npm install
+cp .env.example .env   # fill MONGODB_URI, OAuth client IDs/secrets, secrets
+npm start              # http://localhost:4000
+npm run smoke          # API smoke check (OAuth callback, schedule, BYOK MCP)
+```
+
+Vite proxies `/api` to `http://localhost:4000`. OAuth callbacks use `GOOGLE_REDIRECT_URI` / `GITHUB_REDIRECT_URI` from `.env` and redirect to `/dashboard`.
+
+## Branching & Release Strategy
+
+- **`master`**: Untouched / retired. Do not push or merge work here.
+- **`staging`**: Integration and pre-release branch; all features/fixes land here first and must pass checks.
+- **`main`**: Production-ready branch, updated only by fast-forward/PR merge from verified `staging`.
+- **Feature branches:** `feature/<area>-<short-name>`, `fix/<target>-<cause>`, `docs/<topic>` cut from `staging`.
+- **Loop:** branch off `staging` → implement one slice → `npm run lint && npm run build` + `cd server && npm run smoke` → commit immediately (`feat(...)` / `fix(...)`) → merge into `staging`.
