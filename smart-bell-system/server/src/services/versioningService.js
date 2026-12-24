@@ -67,7 +67,7 @@ export async function loadTimetableVersioned(tenantId, id) {
     timetable,
     workspace: await buildWorkspace(tenantId, timetable),
     validation,
-    versions: versions.map((v) => ({ _id: v._id, version: v.version, name: v.name, checksum: v.checksum, publishedAt: v.publishedAt, publishedBy: v.publishedBy, restorationOf: v.restorationOf })),
+    versions: versions.map((v) => ({ _id: v._id, timetableId: String(v.timetableId), version: v.version, name: v.name, checksum: v.checksum, publishedAt: v.publishedAt, publishedBy: v.publishedBy, restorationOf: v.restorationOf })),
   };
 }
 
@@ -188,15 +188,17 @@ export async function previewPeriodChange(tenantId, id, body, actor, confirm = f
   const workspace = await buildWorkspace(tenantId, { ...calculated, subjects: [], teachers: [], qualifications: [], requirements: [] });
   const nextWorkspace = normalizeWorkspace({ ...workspace, ...patch, periods: calculated.periods, breaks: calculated.breaks, startTime: calculated.startTime, endTime: calculated.endTime });
   const affected = [];
-  const syncedOccurrences = nextWorkspace.occurrences.map((o) => {
+  const sourceOccurrences = Array.isArray(body?.occurrences) ? body.occurrences : nextWorkspace.occurrences;
+  const syncedOccurrences = sourceOccurrences.map((o) => {
     const span = spanPeriods(nextWorkspace, o.startPeriodId, o.duration);
+    if (!span) return null;
     const timing = targetTiming(nextWorkspace, span.periods);
     const next = { ...o, startTime: timing.startTime, endTime: timing.endTime };
     if (o.startTime && (o.startTime !== timing.startTime || o.endTime !== timing.endTime)) {
       affected.push({ occurrenceId: o.id, activityId: o.activityId, classId: o.classId, before: { startTime: o.startTime, endTime: o.endTime }, after: timing });
     }
     return next;
-  });
+  }).filter(Boolean);
   const validation = validateWorkspace({ ...nextWorkspace, occurrences: nextWorkspace.occurrences.map((o) => ({ ...o, startTime: '', endTime: '' })) });
   const action = body?.periodId ? 'period_changed' : body?.breakId ? 'break_changed' : 'schedule_times_changed';
   if (!confirm) return { status: 200, preview: { changes, affected, conflicts: validation.conflicts, blocking: validation.blocking, workspace: nextWorkspace }, requiresConfirmation: true };

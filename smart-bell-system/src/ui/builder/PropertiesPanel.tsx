@@ -1,4 +1,4 @@
-import { Copy, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { Clock, Copy, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import {
   ACTIVITY_COLORS,
   className,
@@ -33,6 +33,7 @@ interface Props {
   onDeleteActivity: (activity: Activity) => void
   onPlaceAuto: (activityId: string) => void
   onUpdateOccurrence: (id: string, patch: Partial<Occurrence>) => void
+  onEditOccurrenceTime: (occ: Occurrence) => void
   onDeleteOccurrence: (occ: Occurrence) => void
   onDuplicateOccurrence: (occ: Occurrence) => void
   onPlaceActivity: (activityId: string, dayId: string, periodId: string) => void
@@ -41,7 +42,7 @@ interface Props {
 
 export function PropertiesPanel({
   ws, selection, perspective, resourceId, readOnly, conflicts, matches,
-  onUpdateActivity, onDeleteActivity, onPlaceAuto, onUpdateOccurrence, onDeleteOccurrence,
+  onUpdateActivity, onDeleteActivity, onPlaceAuto, onUpdateOccurrence, onEditOccurrenceTime, onDeleteOccurrence,
   onDuplicateOccurrence, onPlaceActivity, onLoadMatches,
 }: Props) {
   const activeClasses = ws.classes.filter((c) => c.status !== 'inactive')
@@ -124,7 +125,7 @@ export function PropertiesPanel({
     return (
       <aside className="sched-panel sched-properties-panel" aria-label="Occurrence properties">
         <div className="sched-panel-head"><div><div className="eyebrow">Scheduled occurrence</div><h2>{act?.name || 'Activity'}</h2></div></div>
-        <div className="sched-prop-meta">{day?.label} · {period?.name} · {className(ws, occ.classId)} · {occ.duration} period{occ.duration === 1 ? '' : 's'}</div>
+        <div className="sched-prop-meta">{day?.label} · {period?.name} · {occ.startTime || period?.startTime || '—'}–{occ.endTime || period?.endTime || '—'} · {className(ws, occ.classId)} · {occ.duration} period{occ.duration === 1 ? '' : 's'}</div>
         <div className="sched-form">
           <label className="sched-field"><span>Subject</span>
             <select className="input" value={occ.subjectId || ''} disabled={readOnly} onChange={(e) => onUpdateOccurrence(occ.id, { subjectId: e.target.value || null })}>
@@ -169,6 +170,7 @@ export function PropertiesPanel({
                 </div>
               ))}
             </div>}
+            <button type="button" className="btn" onClick={() => onEditOccurrenceTime(occ)}><Clock size={14} aria-hidden="true" /> Edit scheduled time</button>
             <button type="button" className="btn" onClick={() => onDuplicateOccurrence(occ)}><Copy size={14} aria-hidden="true" /> Duplicate occurrence</button>
             <button type="button" className="btn" onClick={() => onDeleteOccurrence(occ)}><Trash2 size={14} aria-hidden="true" /> Remove occurrence</button>
           </div>

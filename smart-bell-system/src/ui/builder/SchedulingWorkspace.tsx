@@ -3,12 +3,14 @@ import { DragDropContext, type DropResult, type DragStart } from '@hello-pangea/
 import Swal from 'sweetalert2'
 import {
   AlertTriangle,
+  BellRing,
   BookOpen,
   Building2,
   CalendarDays,
   CheckCircle2,
   Clock,
   Copy,
+  FileSpreadsheet,
   Layers,
   Loader2,
   Plus,
@@ -19,6 +21,7 @@ import {
   Undo2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 import {
@@ -50,6 +53,9 @@ import { BreakModal } from './BreakModal'
 import { PeriodModal } from './PeriodModal'
 import { PeriodsManagerModal } from './PeriodsManagerModal'
 import { ReorderPeriodsModal } from './ReorderPeriodsModal'
+import { VersionControlModal } from './VersionControlModal'
+import { ExcelImportModal } from './ExcelImportModal'
+import { TimeChangeModal } from './TimeChangeModal'
 
 const emptyProgress: Progress = { activities: [], totalRequired: 0, totalScheduled: 0, totalRemaining: 0, percent: 0, requirements: [], teacherWorkload: [] }
 
@@ -64,7 +70,12 @@ function fields(ws: Workspace) {
 
 export function SchedulingWorkspace() {
   const [ws, setWs] = useState<Workspace | null>(null)
+  const [timetableId, setTimetableId] = useState('')
   const [baseVersion, setBaseVersion] = useState(1)
+  const [timingWarning, setTimingWarning] = useState<string | null>(null)
+  const [showVersionControl, setShowVersionControl] = useState(false)
+  const [showExcelImport, setShowExcelImport] = useState(false)
+  const [timeEditOccurrence, setTimeEditOccurrence] = useState<Occurrence | null>(null)
   const [dirty, setDirty] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -95,26 +106,52 @@ export function SchedulingWorkspace() {
   const [periodEditId, setPeriodEditId] = useState<string | null | undefined>(undefined)
   const [breakEditId, setBreakEditId] = useState<string | null | undefined>(undefined)
 
-  const reload = useCallback(async () => {
+  const loadTimetable = useCallback(async (id: string) => {
     setError(null)
     try {
-      const res = await api.getWorkspace()
-      setWs(res.workspace)
-      setBaseVersion(res.workspace.version)
-      setConflicts(res.conflicts)
-      setProgress(res.progress)
+      const res = await api.loadTimetableVersioned(id)
+      const next = res.workspace
+      setWs(next)
+      setTimetableId(id)
+      setBaseVersion(Number(res.timetable.version || next.version || 1))
+      setConflicts(res.validation.conflicts)
+      setProgress(res.validation.progress || emptyProgress)
       setDirty(false)
       setHistory([])
       setFuture([])
-      setResourceId((prev) => prev && (res.workspace.classes.some((c) => c.id === prev) || res.workspace.teachers.some((t) => t._id === prev) || res.workspace.rooms.some((r) => r.id === prev))
+      setSelection(null)
+      setResourceId((prev) => prev && (next.classes.some((c) => c.id === prev) || next.teachers.some((t) => t._id === prev) || next.rooms.some((r) => r.id === prev))
         ? prev
-        : (res.workspace.classes[0]?.id || res.workspace.teachers[0]?._id || res.workspace.rooms[0]?.id || ''))
+        : (next.classes[0]?.id || next.teachers[0]?._id || next.rooms[0]?.id || ''))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load scheduling workspace')
+      setError(e instanceof Error ? e.message : 'Could not load timetable')
     } finally { setLoading(false) }
   }, [])
 
-  useEffect(() => { void Promise.resolve().then(reload) }, [reload])
+  const reload = useCallback(async () => {
+    try {
+      const catalog = await api.getTimetableCatalog()
+      const active = catalog.timetables.find((t) => String(t._id) === timetableId && !t.archived)
+        || catalog.timetables.find((t) => !t.archived)
+        || catalog.timetables[0]
+      if (active) await loadTimetable(String(active._id))
+      else { setWs(null); setLoading(false) }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load timetable catalog')
+      setLoading(false)
+    }
+  }, [timetableId, loadTimetable])
+
+  useEffect(() => {
+    let cancelled = false
+    api.getTimetableCatalog().then((catalog) => {
+      if (cancelled) return
+      const active = catalog.timetables.find((t) => !t.archived) || catalog.timetables[0]
+      if (active) void loadTimetable(String(active._id))
+      else setLoading(false)
+    }).catch((e) => { if (!cancelled) { setError(e instanceof Error ? e.message : 'Could not load timetable catalog'); setLoading(false) } })
+    return () => { cancelled = true }
+  }, [loadTimetable])
   useEffect(() => {
     if (!notice) return
     const id = window.setTimeout(() => setNotice(null), 4000)
@@ -125,29 +162,27 @@ export function SchedulingWorkspace() {
     if (!ws || !dirty) return
     let cancelled = false
     const id = window.setTimeout(() => {
-      api.validateWorkspace(fields(ws)).then((res) => {
+      if (!timetableId) return
+      api.validateMove(timetableId, { workspace: fields(ws) }).then((res) => {
         if (cancelled) return
-        if (Array.isArray(res)) setConflicts(res)
-        else {
-          setConflicts(res.conflicts || [])
-          if ('progress' in res && res.progress) setProgress(res.progress)
-        }
+        setConflicts(res.conflicts || [])
+        if (res.progress) setProgress(res.progress)
       }).catch(() => {})
     }, 220)
     return () => { cancelled = true; window.clearTimeout(id) }
-  }, [ws, dirty])
+  }, [ws, dirty, timetableId])
 
   const progressKey = `${ws?._id || ''}:${ws?.version || 0}`
   useEffect(() => {
     if (!progressKey) return
-    api.getProgress().then(setProgress).catch(() => {})
-  }, [progressKey])
+    if (timetableId) api.getTimetableProgress(timetableId).then(setProgress).catch(() => {})
+  }, [progressKey, timetableId])
 
   const availabilityKey = `${progressKey}:${perspective}:${resourceId}`
   useEffect(() => {
     if (perspective !== 'teacher' || !resourceId) return
-    api.getAvailability(resourceId).then((r) => setAvailability(r.matrix)).catch(() => {})
-  }, [availabilityKey, perspective, resourceId])
+    if (timetableId) api.getTimetableAvailability(timetableId, resourceId).then((r) => setAvailability(r.matrix)).catch(() => {})
+  }, [availabilityKey, perspective, resourceId, timetableId])
 
   const readOnly = ws?.status === 'published'
   const currentResources = useMemo(() => {
@@ -194,18 +229,17 @@ export function SchedulingWorkspace() {
   }
 
   const persist = async (silent = false): Promise<Workspace | null> => {
-    if (!ws || readOnly || saving) return null
+    if (!ws || readOnly || saving || !timetableId) return null
     setSaving(true)
     try {
-      const res = await api.saveWorkspace({ ...fields(ws), expectedVersion: baseVersion })
+      const res = await api.saveTimetableVersioned(timetableId, { ...fields(ws), expectedVersion: baseVersion })
       setWs(res.workspace)
-      setBaseVersion(res.workspace.version)
+      setBaseVersion(Number(res.timetable.version || res.workspace.version || baseVersion + 1))
       setConflicts(res.conflicts)
-      setProgress(res.progress)
       setDirty(false)
       setHistory([])
       setFuture([])
-      if (!silent) setNotice(`Saved · version ${res.workspace.version}`)
+      if (!silent) setNotice(`Saved · draft version ${baseVersion + 1}`)
       return res.workspace
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
@@ -220,33 +254,36 @@ export function SchedulingWorkspace() {
   }
 
   const publish = async () => {
-    if (!ws || readOnly) return
+    if (!ws || readOnly || !timetableId) return
     if (dirty) { const saved = await persist(true); if (!saved) return }
+    const ok = await Swal.fire({ title: 'Publish timetable?', text: 'Creates an immutable published version. The active bell schedule will not change until you explicitly activate this version.', icon: 'question', showCancelButton: true, confirmButtonText: 'Publish' })
+    if (!ok.isConfirmed) return
     try {
-      const res = await api.publishWorkspace(baseVersion)
-      setWs(res.workspace)
-      setBaseVersion(res.workspace.version)
-      setNotice('Timetable published')
+      const res = await api.publishTimetableVersioned(timetableId, baseVersion)
+      setNotice(`Published v${res.version.version} (${res.checksum.slice(0, 10)}…)`)
+      await loadTimetable(timetableId)
     } catch (e) { Swal.fire({ title: 'Cannot publish', text: e instanceof Error ? e.message : String(e), icon: 'error' }) }
   }
 
   const createDraft = async () => {
+    if (!timetableId) return
     try {
-      const res = await api.draftWorkspace(baseVersion)
-      setWs(res.workspace)
-      setBaseVersion(res.workspace.version)
-      setDirty(false)
-      setNotice('Draft copy created')
+      const res = await api.timetableAction(timetableId, 'duplicate', {})
+      await loadTimetable(String(res.timetable._id))
+      setNotice('Editable draft copy created; active bell unchanged')
     } catch (e) { Swal.fire({ title: 'Could not create draft', text: e instanceof Error ? e.message : String(e), icon: 'error' }) }
   }
 
   const placeCandidate = async (candidate: Omit<Occurrence, 'id'> & { id?: string }, options?: { excludeId?: string; message?: string }) => {
-    if (!ws || readOnly) return false
+    if (!ws || readOnly || !timetableId) return false
+    setTimingWarning(null)
     try {
-      const res = await api.validateWorkspace({ candidate, excludeId: options?.excludeId, workspace: fields(ws) }) as { allowed: boolean; severity: string; conflicts: Conflict[] }
+      const res = await api.validateMove(timetableId, { candidate, excludeId: options?.excludeId, workspace: fields(ws) })
       if (!res.allowed) {
+        const impossible = res.conflicts.find((c) => c.code === 'IMPOSSIBLE_TIMING')
         const blocking = res.conflicts.find((c) => c.severity === 'blocking')
-        setNotice(blocking?.message || 'Placement rejected by validation')
+        if (impossible) setTimingWarning(impossible.message)
+        else setNotice(blocking?.message || 'Placement rejected by validation')
         return false
       }
       const occ: Occurrence = { ...candidate, id: options?.excludeId || candidate.id || uid('occ') }
@@ -383,15 +420,34 @@ export function SchedulingWorkspace() {
   }
 
   const applyCalculated = async (next: Workspace, significant = false) => {
-    const res = await api.calculateWorkspace(next)
-    if (significant && res.changes.length) {
+    if (!ws || readOnly || !timetableId) return
+    if (dirty && !(await persist(true))) return
+    const body = { periods: next.periods, breaks: next.breaks, startTime: next.startTime, endTime: next.endTime, occurrences: next.occurrences, expectedVersion: baseVersion }
+    if (significant) {
+      const preview = await api.previewPeriodChange(timetableId, { ...body, confirm: false })
+      const changes = preview.preview?.changes || []
+      const affected = preview.preview?.affected || []
       const { isConfirmed } = await Swal.fire({
-        title: `Recalculate ${res.changes.length} time${res.changes.length === 1 ? '' : 's'}?`,
-        html: res.changes.slice(0, 8).map((c) => `${c.name}: ${c.before || '—'} → ${c.after}`).join('<br>'),
-        icon: 'question', showCancelButton: true, confirmButtonText: 'Recalculate',
+        title: `Apply shared time change (${changes.length} change${changes.length === 1 ? '' : 's'}, ${affected.length} occurrence${affected.length === 1 ? '' : 's'} affected)?`,
+        html: changes.slice(0, 8).map((c) => `${c.name}: ${c.before || '—'} → ${c.after}`).join('<br>'),
+        icon: 'question', showCancelButton: true, confirmButtonText: 'Apply',
       })
       if (!isConfirmed) return
+      if (preview.preview?.blocking?.length) {
+        setNotice(preview.preview.blocking[0].message || 'Blocking timing conflict')
+        return
+      }
+      const applied = await api.previewPeriodChange(timetableId, { ...body, confirm: true })
+      setWs(applied.workspace)
+      setBaseVersion(Number(applied.timetable?.version || applied.workspace.version || baseVersion + 1))
+      setConflicts(applied.conflicts || [])
+      setDirty(false)
+      setHistory([])
+      setFuture([])
+      setNotice(`Shared time change applied · ${affected.length} occurrence${affected.length === 1 ? '' : 's'} updated`)
+      return
     }
+    const res = await api.calculateTimetableVersioned(timetableId, next)
     applyLocal(res.workspace, res.changes.length ? `Recalculated ${res.changes.length} time${res.changes.length === 1 ? '' : 's'}` : undefined)
   }
 
@@ -411,7 +467,13 @@ export function SchedulingWorkspace() {
     const id = String(data.id || uid('cls'))
     const classes: ClassItem[] = data.id ? current.classes.map((c) => c.id === id ? { ...c, ...data } as ClassItem : c)
       : [...current.classes, { id, name: String(data.name), code: String(data.code || ''), curriculumId: data.curriculumId || null, status: data.status || 'active' } as ClassItem]
-    await api.saveWorkspace({ ...fields(current), classes, expectedVersion: baseVersion })
+    const saved = await api.saveTimetableVersioned(timetableId, { ...fields(current), classes, expectedVersion: baseVersion })
+    setWs(saved.workspace)
+    setBaseVersion(Number(saved.timetable.version || saved.workspace.version || baseVersion + 1))
+    setConflicts(saved.conflicts)
+    setDirty(false)
+    setHistory([])
+    setFuture([])
     await api.saveRequirements(id, reqs)
     await reload()
     if (!resourceId) setResourceId(id)
@@ -448,6 +510,8 @@ export function SchedulingWorkspace() {
           {dirty && <span className="sched-dirty">Unsaved changes</span>}
         </div>
         <div className="sched-topbar-actions">
+          <button type="button" className="btn" onClick={() => setShowExcelImport(true)}><FileSpreadsheet size={15} aria-hidden="true" /> Import Excel</button>
+          <button type="button" className="btn" onClick={() => setShowVersionControl(true)}><BellRing size={15} aria-hidden="true" /> Versions & Bell</button>
           <button type="button" className="btn-icon" title="Undo" aria-label="Undo" disabled={!history.length || !!readOnly} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
           <button type="button" className="btn-icon" title="Redo" aria-label="Redo" disabled={!future.length || !!readOnly} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
           <button type="button" className="btn" disabled={!!readOnly || saving || !dirty} onClick={() => void persist()}><Save size={15} aria-hidden="true" /> Save</button>
@@ -459,6 +523,7 @@ export function SchedulingWorkspace() {
 
       {notice && <div className={`banner ${blocking.length ? 'banner-error' : 'banner-success'} builder-notice`} role="status"><CheckCircle2 size={16} aria-hidden="true" /> {notice}</div>}
       {blocking.length > 0 && <div className="banner banner-error builder-notice" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {blocking.length} blocking conflict{blocking.length === 1 ? '' : 's'} must be resolved before saving or publishing.</div>}
+      {timingWarning && <div className="banner banner-error builder-notice" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {timingWarning}<button type="button" className="btn-icon" aria-label="Dismiss warning" style={{ marginLeft: 'auto' }} onClick={() => setTimingWarning(null)}><X size={14} /></button></div>}
 
       <div className="sched-controlbar">
         <div className="sched-perspective" role="group" aria-label="Resource perspective">
@@ -521,7 +586,7 @@ export function SchedulingWorkspace() {
             ws={ws} selection={selection} perspective={perspective} resourceId={resourceId}
             readOnly={!!readOnly} conflicts={conflicts} matches={matches}
             onUpdateActivity={updateActivity} onDeleteActivity={deleteActivity} onPlaceAuto={(id) => void placeAuto(id)}
-            onUpdateOccurrence={updateOccurrence} onDeleteOccurrence={deleteOccurrence}
+            onUpdateOccurrence={updateOccurrence} onEditOccurrenceTime={(occ) => setTimeEditOccurrence(occ)} onDeleteOccurrence={deleteOccurrence}
             onDuplicateOccurrence={(o) => void duplicateOccurrence(o)}
             onPlaceActivity={(activityId, dayId, periodId) => {
               const act = ws.activities.find((a) => a.id === activityId)
@@ -556,6 +621,9 @@ export function SchedulingWorkspace() {
       {showReorder && <ReorderPeriodsModal periods={orderedPeriods(ws)} onClose={() => setShowReorder(false)} onReorder={(periods) => { setShowReorder(false); void applyCalculated({ ...ws, periods }, true) }} />}
       {periodEditId !== undefined && <PeriodModal period={ws.periods.find((p) => p.id === periodEditId) || null} defaultStart={orderedPeriods(ws).length ? orderedPeriods(ws)[orderedPeriods(ws).length - 1].endTime : ws.startTime} onClose={() => setPeriodEditId(undefined)} onSave={(p) => { const exists = ws.periods.some((x) => x.id === p.id); setPeriodEditId(undefined); void applyCalculated({ ...ws, periods: exists ? ws.periods.map((x) => x.id === p.id ? p : x) : [...ws.periods, { ...p, order: ws.periods.length }] }, true)     }} />}
       {breakEditId !== undefined && <BreakModal breakItem={ws.breaks.find((b) => b.id === breakEditId) || null} periods={orderedPeriods(ws)} defaultStart={orderedPeriods(ws).length ? orderedPeriods(ws)[orderedPeriods(ws).length - 1].endTime : ws.startTime} onClose={() => setBreakEditId(undefined)} onSave={(b) => { const exists = ws.breaks.some((x) => x.id === b.id); setBreakEditId(undefined); void applyCalculated({ ...ws, breaks: exists ? ws.breaks.map((x) => x.id === b.id ? b : x) : [...ws.breaks, b] }, true) }} onDelete={breakEditId ? (b) => { setBreakEditId(undefined); void applyCalculated({ ...ws, breaks: ws.breaks.filter((x) => x.id !== b.id) }, true) } : undefined} />}
+      {timeEditOccurrence && <TimeChangeModal timetableId={timetableId} baseVersion={baseVersion} ws={ws} occurrence={timeEditOccurrence} onClose={() => setTimeEditOccurrence(null)} onApplied={() => { setTimeEditOccurrence(null); void loadTimetable(timetableId) }} />}
+      {showExcelImport && <ExcelImportModal onClose={() => setShowExcelImport(false)} onImported={(id) => { setShowExcelImport(false); if (id) void loadTimetable(id); else void reload() }} />}
+      {showVersionControl && <VersionControlModal currentTimetableId={timetableId} onClose={() => setShowVersionControl(false)} onOpenTimetable={(id) => { setShowVersionControl(false); void loadTimetable(id) }} onOpenImport={() => { setShowVersionControl(false); setShowExcelImport(true) }} onBellChanged={() => void reload()} />}
     </div>
   )
 }

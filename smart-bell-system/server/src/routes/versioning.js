@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { store } from '../services/store.js';
 import { bellService } from './bellRoutes.js';
+import { getBellStatus } from '../services/bellService.js';
 import {
   buildWorkspace,
   createTimetableVersioned,
@@ -13,7 +14,7 @@ import {
   previewPeriodChange,
   manageTimetable,
 } from '../services/versioningService.js';
-import { validateWorkspace, validateCandidate, evaluateSlots, normalizeWorkspace } from '../services/schedulingEngine.js';
+import { validateWorkspace, validateCandidate, evaluateSlots, availabilityMatrix, calculateProgress, normalizeWorkspace } from '../services/schedulingEngine.js';
 import { calculateTimes } from '../services/timetableEngine.js';
 import { importExcelTimetable } from '../services/importService.js';
 
@@ -27,7 +28,7 @@ versioningRouter.get('/timetables/catalog', async (req, res) => {
   const [timetables, versions, bell] = await Promise.all([
     store.listTimetables(tenantId),
     store.listVersions(tenantId),
-    bellService.getBellStatus(tenantId),
+    getBellStatus(tenantId),
   ]);
   res.json({
     timetables: timetables.map((t) => ({
@@ -127,6 +128,19 @@ versioningRouter.get('/audit', async (req, res) => {
   if (req.query.action) filter.action = String(req.query.action);
   const events = await store.listAuditEvents(req.user.tenantId, filter, limit);
   res.json({ events });
+});
+
+versioningRouter.get('/timetables/versions/:id/progress', async (req, res) => {
+  const current = await store.getTimetable(req.user.tenantId, req.params.id);
+  if (!current) return res.status(404).json({ error: 'Timetable not found' });
+  res.json(calculateProgress(await buildWorkspace(req.user.tenantId, current)));
+});
+
+versioningRouter.get('/timetables/versions/:id/availability', async (req, res) => {
+  const current = await store.getTimetable(req.user.tenantId, req.params.id);
+  if (!current) return res.status(404).json({ error: 'Timetable not found' });
+  const teacherId = String(req.query.teacherId || '');
+  res.json(availabilityMatrix(teacherId, await buildWorkspace(req.user.tenantId, current)));
 });
 
 versioningRouter.use('/bell', bellService);

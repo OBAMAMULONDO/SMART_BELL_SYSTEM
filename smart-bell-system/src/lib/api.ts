@@ -177,7 +177,7 @@ export const api = {
       method: 'POST', body: JSON.stringify(body),
     }),
   loadTimetableVersioned: (id: string) =>
-    request<{ timetable: Record<string, unknown>; workspace: Workspace; validation: { blocking: SConflict[]; conflicts: SConflict[] }; versions: VersionRecord[] }>(`/api/timetables/versions/${id}`),
+    request<{ timetable: Record<string, unknown>; workspace: Workspace; validation: { blocking: SConflict[]; conflicts: SConflict[]; progress?: Progress }; versions: VersionRecord[] }>(`/api/timetables/versions/${id}`),
   saveTimetableVersioned: (id: string, body: Record<string, unknown>) =>
     request<{ timetable: Record<string, unknown>; workspace: Workspace; conflicts: SConflict[] }>(`/api/timetables/versions/${id}`, {
       method: 'PUT', body: JSON.stringify(body),
@@ -195,21 +195,28 @@ export const api = {
       method: 'POST', body: JSON.stringify({ publish }),
     }),
   previewTimeChange: (id: string, body: Record<string, unknown>) =>
-    request<{ requiresConfirmation?: boolean; preview?: Record<string, unknown>; applied?: boolean }>(`/api/timetables/versions/${id}/time-change`, {
+    request<{ requiresConfirmation?: boolean; preview?: { conflicts: SConflict[]; blocking: SConflict[]; changes: { before?: { startTime?: string; endTime?: string }; after?: { startTime?: string; endTime?: string } }[] }; applied?: boolean; workspace?: Workspace; timetable?: VersionRecord; conflicts?: SConflict[] }>(`/api/timetables/versions/${id}/time-change`, {
       method: 'POST', body: JSON.stringify(body),
     }),
   previewPeriodChange: (id: string, body: Record<string, unknown>) =>
-    request<{ requiresConfirmation?: boolean; preview?: Record<string, unknown>; applied?: boolean }>(`/api/timetables/versions/${id}/period-change`, {
+    request<{ requiresConfirmation?: boolean; preview?: { conflicts: SConflict[]; blocking: SConflict[]; changes: { name: string; before: string; after: string }[]; affected: unknown[] }; applied?: boolean; workspace: Workspace; timetable?: VersionRecord; conflicts?: SConflict[] }>(`/api/timetables/versions/${id}/period-change`, {
       method: 'POST', body: JSON.stringify(body),
     }),
   validateMove: (id: string, body: Record<string, unknown>) =>
-    request<{ allowed: boolean; severity: string; conflicts: SConflict[]; blocking: SConflict[] }>(`/api/timetables/versions/${id}/validate`, {
+    request<{ allowed: boolean; severity: string; conflicts: SConflict[]; blocking: SConflict[]; progress?: Progress }>(`/api/timetables/versions/${id}/validate`, {
       method: 'POST', body: JSON.stringify(body),
     }),
   importTimetableExcel: (body: Record<string, unknown>) =>
     request<{ requiresConfirmation?: boolean; preview?: Record<string, unknown>; timetable?: Record<string, unknown>; conflicts?: SConflict[]; summary?: Record<string, number> }>('/api/timetables/versions/import', {
       method: 'POST', body: JSON.stringify(body),
     }),
+  calculateTimetableVersioned: (id: string, workspace: Workspace) =>
+    request<{ workspace: Workspace; changes: { type: string; id: string; name: string; before: string; after: string }[] }>(`/api/timetables/versions/${id}/calculate`, {
+      method: 'POST', body: JSON.stringify({ workspace }),
+    }),
+  getTimetableProgress: (id: string) => request<Progress>(`/api/timetables/versions/${id}/progress`),
+  getTimetableAvailability: (id: string, teacherId: string) =>
+    request<{ matrix: AvailabilityRow[]; workload: Progress['teacherWorkload'] }>(`/api/timetables/versions/${id}/availability?teacherId=${encodeURIComponent(teacherId)}`),
   getBellStatus: () => request<BellStatus>('/api/bell/status'),
   setActiveBellSchedule: (timetableId: string, version: number) =>
     request<{ bell: BellStatus }>('/api/bell/activate', { method: 'POST', body: JSON.stringify({ timetableId, version }) }),
