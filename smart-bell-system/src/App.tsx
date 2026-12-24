@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { AlertCircle, Bell, CheckCircle2, Clock, FileSpreadsheet, HelpCircle, Upload } from 'lucide-react'
+import { AlertCircle, Bell, CheckCircle2, Clock, FileSpreadsheet, Upload } from 'lucide-react'
 import Swal from 'sweetalert2'
 import { driver } from 'driver.js'
 import gsap from 'gsap'
@@ -9,7 +9,8 @@ import { api, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
 import { DAYS, parseLantivExcel } from './lib/schedule'
 import { useFocusTrap } from './hooks/useFocusTrap'
 import { minutesUntil, useRwandaClock } from './hooks/useRwandaClock'
-import { AppShell, type Route } from './components/AppShell'
+import { SidebarLayout } from './components/Sidebar'
+import type { Route } from './components/AppShell'
 import { ScheduleGrid } from './components/ScheduleGrid'
 import { EditPeriodModal } from './components/EditPeriodModal'
 import { HelpDrawer, type ChatMessage } from './components/HelpDrawer'
@@ -209,7 +210,7 @@ function App() {
 
   return (
     <div ref={rootRef}>
-      <AppShell route={route} navigate={navigate} onTour={startTour}>
+      <SidebarLayout route={route} navigate={navigate} onTour={startTour} onAskHelp={() => setDrawerOpen(true)}>
         {notice && (
           <div className="banner banner-success animate-in" role="status" aria-live="polite" style={{ marginBottom: 20 }}>
             <CheckCircle2 size={16} aria-hidden="true" /> {notice}
@@ -269,11 +270,8 @@ function App() {
             )}
           </>
         )}
-      </AppShell>
+      </SidebarLayout>
 
-      <button id="ask-help-btn" type="button" className="btn btn-primary fab" onClick={() => setDrawerOpen(true)}>
-        <HelpCircle size={18} strokeWidth={2} aria-hidden="true" /> Ask For Help
-      </button>
       {drawerOpen && <HelpDrawer messages={messages} busy={assistBusy} onSend={(p) => void sendPrompt(p)} onApprove={(d, a) => void approveDraft(d, a)} onClose={() => setDrawerOpen(false)} />}
 
       {edit && (
