@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   HelpCircle,
   LayoutDashboard,
+  LogOut,
   Menu,
   PanelLeft,
   PanelLeftClose,
@@ -23,6 +24,8 @@ interface Props {
   onAskHelp: () => void
   dark: boolean
   onThemeToggle: () => void
+  userName?: string
+  onSignOut?: () => void
   children: ReactNode
 }
 
@@ -38,7 +41,7 @@ const secondaryNav: { id: Route; label: string; icon: typeof Bell }[] = [
   { id: 'status', label: 'Device status', icon: Activity },
 ]
 
-export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThemeToggle, children }: Props) {
+export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThemeToggle, userName, onSignOut, children }: Props) {
   const [isPinned, setIsPinned] = useState(() => localStorage.getItem('sb_sidebar_pinned') === '1')
   const [isHovered, setIsHovered] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -113,6 +116,11 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
             {renderNav(() => setMobileOpen(false))}
             <div className="sidebar-foot">
               <button type="button" className="sidebar-link" onClick={() => { setMobileOpen(false); onAskHelp() }}><Sparkles className="sidebar-icon" size={19} aria-hidden="true" /><span className="sidebar-label is-visible">Ask For Help</span></button>
+              {userName && onSignOut ? (
+                <button type="button" className="sidebar-link" onClick={() => { setMobileOpen(false); onSignOut() }}><LogOut className="sidebar-icon" size={19} aria-hidden="true" /><span className="sidebar-label is-visible">Sign out</span></button>
+              ) : (
+                <button type="button" className="sidebar-link" onClick={() => go('login')}><LayoutDashboard className="sidebar-icon" size={19} aria-hidden="true" /><span className="sidebar-label is-visible">Sign in</span></button>
+              )}
             </div>
           </aside>
         </div>
@@ -149,11 +157,24 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
               <HelpCircle className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Guided tour</span>
             </button>
-            <button type="button" className="sidebar-link" title={!isExpanded ? 'Sign in' : undefined} onClick={() => go('login')}>
-              <LayoutDashboard className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
-              <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign in</span>
-            </button>
-            <div className="sidebar-theme"><ThemeToggle dark={dark} onToggle={onThemeToggle} /></div>
+            {userName && onSignOut ? (
+              <>
+                <div className={`sidebar-user ${isExpanded ? 'is-visible' : ''}`} title={userName} aria-label={`Signed in as ${userName}`}>
+                  <span className="sidebar-avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
+                  <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>{userName}</span>
+                </div>
+                <button type="button" className="sidebar-link" title={!isExpanded ? 'Sign out' : undefined} onClick={onSignOut}>
+                  <LogOut className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
+                  <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign out</span>
+                </button>
+              </>
+            ) : (
+              <button type="button" className="sidebar-link" title={!isExpanded ? 'Sign in' : undefined} onClick={() => go('login')}>
+                <LayoutDashboard className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
+                <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign in</span>
+              </button>
+            )}
+            <div className="sidebar-theme"><ThemeToggle dark={dark} onToggle={onThemeToggle} collapsed={!isExpanded} /></div>
           </div>
         </div>
       </aside>

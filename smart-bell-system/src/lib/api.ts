@@ -21,6 +21,14 @@ export interface Schedule {
   dayOverrides: DayOverride[]
 }
 
+export interface AuthUser {
+  id: string
+  name: string
+  email: string
+  role: string
+  provider: string
+}
+
 export interface Draft {
   type?: 'draft'
   action: 'update_default' | 'upsert_override'
@@ -41,6 +49,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getMe: () => request<{ user: AuthUser }>('/api/auth/me').then((r) => r.user),
+  login: (email: string, password: string) =>
+    request<{ user: AuthUser; ok: boolean }>('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ email, password }),
+    }).then((r) => r.user),
+  register: (name: string, email: string, password: string) =>
+    request<{ user: AuthUser; ok: boolean }>('/api/auth/register', {
+      method: 'POST', body: JSON.stringify({ name, email, password }),
+    }).then((r) => r.user),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getSchedule: () => request<Schedule>('/api/schedule'),
   getStatus: () => request<Record<string, unknown>>('/api/status'),
   getToday: () => request<string[]>('/api/today'),

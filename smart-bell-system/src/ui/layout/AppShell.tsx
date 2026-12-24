@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Bell, Compass, LayoutDashboard, LogIn, Plug, Activity } from 'lucide-react'
 
-export type Route = 'dashboard' | 'status' | 'settings' | 'login' | '404'
+export type Route = 'demo' | 'dashboard' | 'status' | 'settings' | 'login' | '404'
 
 interface Props {
   route: Route

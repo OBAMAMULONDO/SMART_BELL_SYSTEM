@@ -1,13 +1,25 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
-import { createSession, deleteSession, getSession } from '../middleware/auth.js';
+import { createSession, deleteSession, getSession, setSessionCookie } from '../middleware/auth.js';
 import { store } from '../services/store.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 
 export const authRouter = Router();
 
+const emailLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many authentication attempts. Try again shortly.' },
+});
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function safeNext(next, appBaseUrl) {
   if (!next || typeof next !== 'string') return '/dashboard';
-  if (next.startsWith('/')) return next;
+  if (next.startsWith('/') && !next.startsWith('//')) return next;
   try {
     const u = new URL(next);
     const base = new URL(appBaseUrl);
@@ -46,19 +58,32 @@ function oauthConfig(provider) {
 
 const stateStore = new Map(); // state -> {provider,next,created}
 
+function sessionFromUser(user) {
+  return {
+    userId: String(user._id || user.providerId),
+    tenantId: user.tenantId || 'default-tenant',
+    role: user.role || 'admin',
+    name: user.name || user.email,
+    provider: user.provider,
+    providerId: user.providerId,
+    email: user.email,
+  };
+}
+
+function publicUser(session) {
+  return { id: session.userId, name: session.name, email: session.email, role: session.role, provider: session.provider };
+}
+
 authRouter.get('/auth/:provider/start', (req, res) => {
   const provider = req.params.provider;
   const cfg = oauthConfig(provider);
   if (!cfg) return res.status(404).json({ error: 'Unknown provider' });
+  if (!cfg.clientId || !cfg.clientSecret) {
+    return res.redirect(`${env.appBaseUrl}/login?error=oauth_not_configured`);
+  }
   const next = safeNext(req.query.next, env.appBaseUrl);
   const state = Buffer.from(`${provider}:${Date.now()}:${Math.random()}`).toString('base64url');
   stateStore.set(state, { provider, next, created: Date.now() });
-  if (!cfg.clientId) {
-    // Dev-safe stub: no real OAuth creds configured; simulate callback locally.
-    const stubCode = `stub-${provider}`;
-    stateStore.set(stubCode, { provider, next, stub: true, created: Date.now() });
-    return res.redirect(`/api/auth/${provider}/callback?code=${encodeURIComponent(stubCode)}&state=${encodeURIComponent(state)}`);
-  }
   const u = new URL(cfg.authUrl);
   u.searchParams.set('client_id', cfg.clientId);
   u.searchParams.set('redirect_uri', cfg.redirectUri);
@@ -91,7 +116,6 @@ async function fetchUser(cfg, accessToken) {
   const r = await fetch(cfg.userUrl, { headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${accessToken}`, 'User-Agent': 'smart-bell-system' } });
   const data = await r.json();
   if (!r.ok) throw new Error('Failed to fetch OAuth profile');
-  // GitHub email may be separate; tolerate missing.
   return data;
 }
 
@@ -99,39 +123,74 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
   const provider = req.params.provider;
   const cfg = oauthConfig(provider);
   if (!cfg) return res.status(404).send('Unknown provider');
+  if (!cfg.clientId || !cfg.clientSecret) {
+    return res.redirect(`${env.appBaseUrl}/login?error=oauth_not_configured`);
+  }
   const { code, state, error } = req.query;
   const stateData = state ? stateStore.get(String(state)) : null;
   const next = safeNext(stateData?.next || req.query.next, env.appBaseUrl);
   if (error) return res.redirect(`${env.appBaseUrl}/login?error=${encodeURIComponent(String(error))}`);
-  if (!code) return res.redirect(`${env.appBaseUrl}/login?error=missing_code`);
+  if (!code || !stateData || stateData.provider !== provider) {
+    return res.redirect(`${env.appBaseUrl}/login?error=invalid_oauth_state`);
+  }
   try {
-    let profile;
-    const stub = code && stateStore.get(String(code))?.stub;
-    if (stub || (!cfg.clientId && env.nodeEnv !== 'production')) {
-      profile = { sub: `stub-${provider}-user`, id: `stub-${provider}-user`, email: `${provider}.stub@example.local`, name: `${provider} Stub Admin`, login: `${provider}-stub` };
-    } else {
-      const token = await exchangeCode(cfg, String(code));
-      profile = await fetchUser(cfg, token);
-    }
+    const token = await exchangeCode(cfg, String(code));
+    const profile = await fetchUser(cfg, token);
     const user = cfg.mapUser(profile);
+    if (!user.providerId || !user.email) throw new Error('oauth_profile_incomplete');
     const saved = await store.upsertUser(user);
-    const sessionToken = createSession({ userId: String(saved._id || saved.providerId), tenantId: saved.tenantId, role: saved.role, name: saved.name, provider: saved.provider, email: saved.email });
-    // HttpOnly cookie + token in query fragment avoided; use cookie and redirect to dashboard.
-    res.cookie('sb_session', sessionToken, { httpOnly: true, sameSite: 'lax', secure: env.nodeEnv === 'production', path: '/', maxAge: 1000*60*60*8 });
-    // also pass token in URL for SPA local session bootstrap (dev/simple); frontend stores in memory.
-    const dest = new URL(next, env.appBaseUrl);
-    dest.searchParams.set('session', sessionToken);
-    return res.redirect(dest.toString());
+    const sessionToken = createSession(sessionFromUser(saved));
+    setSessionCookie(res, sessionToken);
+    stateStore.delete(String(state));
+    return res.redirect(new URL(next, env.appBaseUrl).toString());
   } catch (e) {
     return res.redirect(`${env.appBaseUrl}/login?error=${encodeURIComponent(e.message || 'oauth_failed')}`);
   }
 });
 
+authRouter.post('/auth/register', emailLimiter, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!name || name.length < 2) return res.status(400).json({ error: 'Enter your name' });
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (await store.getUserByEmail(email)) return res.status(409).json({ error: 'An account with this email already exists' });
+  const { passwordSalt, passwordHash } = await hashPassword(password);
+  const saved = await store.createLocalUser({
+    provider: 'local',
+    providerId: email,
+    email,
+    name,
+    role: 'admin',
+    tenantId: 'default-tenant',
+    passwordHash,
+    passwordSalt,
+  });
+  if (!saved) return res.status(409).json({ error: 'An account with this email already exists' });
+  const session = sessionFromUser(saved);
+  setSessionCookie(res, createSession(session));
+  res.status(201).json({ user: publicUser(session), ok: true });
+});
+
+authRouter.post('/auth/login', emailLimiter, async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!EMAIL_RE.test(email) || !password) return res.status(400).json({ error: 'Enter your email and password' });
+  const user = await store.getUserByProvider('local', email);
+  if (!user || !(await verifyPassword(password, user.passwordSalt, user.passwordHash))) {
+    return res.status(401).json({ error: 'Invalid email or password' });
+  }
+  const session = sessionFromUser(user);
+  setSessionCookie(res, createSession(session));
+  res.json({ user: publicUser(session), ok: true });
+});
+
 authRouter.get('/auth/me', (req, res) => {
-  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.cookies?.sb_session || req.query.session;
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.cookies?.sb_session;
   const session = token ? getSession(String(token)) : null;
   if (!session) return res.status(401).json({ error: 'Not authenticated' });
-  res.json({ user: session });
+  res.json({ user: publicUser(session) });
 });
 
 authRouter.post('/auth/logout', (req, res) => {

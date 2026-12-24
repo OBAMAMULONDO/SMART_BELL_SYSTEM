@@ -5,7 +5,7 @@ import { driver } from 'driver.js'
 import { useGSAP } from '@gsap/react'
 import { animateEntrance } from './design/motion'
 import 'driver.js/dist/driver.css'
-import { api, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
+import { api, type AuthUser, type DefaultPeriod, type Draft, type Schedule } from './lib/api'
 import { DAYS, parseLantivExcel } from './lib/schedule'
 import { useFocusTrap } from './hooks/useFocusTrap'
 import { useTheme } from './design/themes'
@@ -18,6 +18,7 @@ import { HelpDrawer, type ChatMessage } from './ui/overlays/HelpDrawer'
 import { SettingsPage } from './ui/layout/SettingsPage'
 import { StatusPage } from './ui/layout/StatusPage'
 import { LoginPage } from './ui/layout/LoginPage'
+import { DemoPage } from './ui/layout/DemoPage'
 import { EmptyState, ErrorState, LoadingState, NotFoundState } from './ui/states/States'
 
 function routeFromPath(path: string): Route {
@@ -33,6 +34,7 @@ interface ImportState { parsed: Schedule; fileName: string; clearOverrides: bool
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname))
+  const [auth, setAuth] = useState<AuthUser | null | undefined>(undefined)
   const [schedule, setSchedule] = useState<Schedule>({ defaultPeriods: [], dayOverrides: [] })
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
   const [loading, setLoading] = useState(true)
@@ -58,9 +60,15 @@ function App() {
   useFocusTrap(importRef, () => setImportState(null), !!importState)
 
   const navigate = (next: Route) => {
-    window.history.pushState({}, '', next === 'dashboard' ? '/' : `/${next}`)
+    window.history.pushState({}, '', next === 'dashboard' || next === 'demo' ? '/' : `/${next}`)
     setRoute(next)
   }
+
+  useEffect(() => {
+    let active = true
+    api.getMe().then((user) => { if (active) setAuth(user) }).catch(() => { if (active) setAuth(null) })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const onPop = () => setRoute(routeFromPath(window.location.pathname))
@@ -69,13 +77,10 @@ function App() {
   }, [])
 
   const load = useCallback(async () => {
+    if (!auth) return
     setLoading(true)
     setError(null)
     try {
-      if (new URLSearchParams(window.location.search).has('session')) {
-        window.history.replaceState({}, '', window.location.pathname)
-        setRoute('dashboard')
-      }
       const [s, st] = await Promise.all([
         api.getSchedule(),
         api.getStatus().catch(() => null),
@@ -84,11 +89,13 @@ function App() {
       setStatus(st)
       api.getIntegration(provider).then(setIntegration).catch(() => {})
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load schedule')
+      const message = e instanceof Error ? e.message : 'Could not load schedule'
+      if (message === 'Authentication required' || message === 'Not authenticated') setAuth(null)
+      else setError(message)
     } finally { setLoading(false) }
-  }, [provider])
+  }, [auth, provider])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { if (auth) void load() }, [auth, load])
   useEffect(() => {
     if (!notice) return
     const id = window.setTimeout(() => setNotice(null), 4000)
@@ -100,9 +107,27 @@ function App() {
     return () => window.clearTimeout(id)
   }, [toast])
 
+  const effectiveRoute: Route = auth
+    ? (route === 'login' || route === 'demo' ? 'dashboard' : route)
+    : (route === 'login' ? 'login' : 'demo')
+
+  const onAuthSuccess = (user: AuthUser) => {
+    setAuth(user)
+    navigate('dashboard')
+  }
+
+  const signOut = async () => {
+    await api.logout().catch(() => {})
+    setAuth(null)
+    setSchedule({ defaultPeriods: [], dayOverrides: [] })
+    setMessages([])
+    setDrawerOpen(false)
+    navigate('demo')
+  }
+
   useGSAP(() => {
     animateEntrance('.animate-in', rootRef.current)
-  }, { scope: rootRef, dependencies: [route] })
+  }, { scope: rootRef, dependencies: [effectiveRoute] })
 
   const startTour = () => driver({
     showProgress: true,
@@ -210,9 +235,9 @@ function App() {
   const todayDay = clock.now.getDay() === 0 ? 7 : clock.now.getDay()
   const [todayBells, setTodayBells] = useState<string[]>([])
   useEffect(() => {
-    if (schedule.defaultPeriods.length === 0) { setTodayBells([]); return }
+    if (!auth || schedule.defaultPeriods.length === 0) { setTodayBells([]); return }
     void api.getToday().then(setTodayBells).catch(() => setTodayBells([]))
-  }, [schedule, todayDay])
+  }, [auth, schedule, todayDay])
   const boardAction = (label: string) => {
     if (label === 'Import Excel' || label === 'Excel Import') { importInputRef.current?.click(); return }
     if (label === 'Add Period') { setDrawerOpen(true); void sendPrompt('Add a new period to the weekly timetable with auto-calculated times') ; return }
@@ -220,23 +245,47 @@ function App() {
     setDrawerOpen(true)
   }
 
+  if (auth === undefined) return <LoadingState label="Checking session..." />
+
+  if (effectiveRoute === 'login') {
+    return (
+      <LoginPage
+        onSuccess={onAuthSuccess}
+        onDemo={() => navigate('demo')}
+        dark={theme.dark}
+        onThemeToggle={theme.toggle}
+      />
+    )
+  }
+
+  const go = auth ? navigate : () => navigate('login')
+
   return (
     <div ref={rootRef}>
-      <SidebarLayout route={route} navigate={navigate} onTour={startTour} onAskHelp={() => { setDrawerMinimized(false); setDrawerOpen(true) }} dark={theme.dark} onThemeToggle={theme.toggle}>
+      <SidebarLayout
+        route={effectiveRoute}
+        navigate={go}
+        onTour={auth ? startTour : () => navigate('login')}
+        onAskHelp={auth ? () => { setDrawerMinimized(false); setDrawerOpen(true) } : () => navigate('login')}
+        dark={theme.dark}
+        onThemeToggle={theme.toggle}
+        userName={auth?.name}
+        onSignOut={auth ? () => void signOut() : undefined}
+      >
         {notice && (
           <div className="banner banner-success animate-in" role="status" aria-live="polite" style={{ marginBottom: 20 }}>
             <CheckCircle2 size={16} aria-hidden="true" /> {notice}
           </div>
         )}
-        {loading && <LoadingState label="Syncing timetable and device status..." />}
-        {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
-        {!loading && !error && route === '404' && <NotFoundState onHome={() => navigate('dashboard')} />}
-        {!loading && !error && route === 'login' && <LoginPage />}
-        {!loading && !error && route === 'settings' && (
+        {!auth && <DemoPage onSignIn={() => navigate('login')} />}
+        {auth && loading && <LoadingState label="Syncing timetable and device status..." />}
+        {auth && !loading && error && <ErrorState message={error} onRetry={() => void load()} />}
+        {auth && !loading && !error && effectiveRoute === '404' && <NotFoundState onHome={() => navigate('dashboard')} />}
+        {auth && !loading && !error && effectiveRoute === 'settings' && (
           <SettingsPage provider={provider} onProvider={(p) => { setProvider(p); api.getIntegration(p).then(setIntegration).catch(() => {}) }} apiKey={apiKey} onApiKey={setApiKey} integration={integration} saving={savingKey} onSave={saveIntegration} />
         )}
-        {!loading && !error && route === 'status' && <StatusPage status={status} clock={clock} />}
-        {!loading && !error && route === 'dashboard' && (
+        {auth && !loading && !error && effectiveRoute === 'status' && <StatusPage status={status} clock={clock} />}
+        {auth && !loading && !error && effectiveRoute === 'dashboard' && (
           <>
             {schedule.defaultPeriods.length === 0 ? (
               <EmptyState onImport={() => importInputRef.current?.click()} />

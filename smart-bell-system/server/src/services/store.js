@@ -77,6 +77,27 @@ export const store = {
     const v = { ...mem.users.find(u=>u.provider===user.provider&&u.providerId===user.providerId), ...user };
     upsert(mem.users,(u)=>u.provider===user.provider&&u.providerId===user.providerId,v); return v;
   },
+  async getUserByProvider(provider, providerId) {
+    if (dbMode === 'mongo') return User.findOne({ provider, providerId }).lean();
+    return mem.users.find((u) => u.provider === provider && u.providerId === providerId) || null;
+  },
+  async getUserByEmail(email) {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return null;
+    if (dbMode === 'mongo') return User.findOne({ email: normalized }).lean();
+    return mem.users.find((u) => String(u.email || '').toLowerCase() === normalized) || null;
+  },
+  async createLocalUser(user) {
+    if (dbMode === 'mongo') {
+      try { return await User.create(user).then((d) => d.toObject()); }
+      catch (e) { if (e?.code === 11000) return null; throw e; }
+    }
+    const normalized = String(user.email || '').toLowerCase();
+    if (mem.users.some((u) => String(u.email || '').toLowerCase() === normalized)) return null;
+    const record = { _id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`, ...user };
+    mem.users.push(record);
+    return record;
+  },
   async addAudit(entry) {
     if (dbMode === 'mongo') return (await AiActionAuditLog.create(entry)).toObject();
     const v = { id: String(mem.audit.length+1), createdAt: new Date().toISOString(), ...entry }; mem.audit.push(v); return v;
