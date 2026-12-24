@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Swal from 'sweetalert2'
 import { AlertTriangle, CheckCircle2, Clock, X } from 'lucide-react'
 import { api } from '../../lib/api'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 import type { Conflict, Occurrence, Workspace } from '../../lib/scheduling'
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
 }
 
 export function TimeChangeModal({ timetableId, baseVersion, ws, occurrence, onClose, onApplied }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref, onClose, true)
   const [startTime, setStartTime] = useState(occurrence.startTime || ws.periods.find((p) => p.id === occurrence.startPeriodId)?.startTime || '')
   const [endTime, setEndTime] = useState(occurrence.endTime || ws.periods.find((p) => p.id === occurrence.startPeriodId)?.endTime || '')
   const [preview, setPreview] = useState<{ conflicts: Conflict[]; blocking: Conflict[]; changes: { before?: { startTime?: string; endTime?: string }; after?: { startTime?: string; endTime?: string } }[] } | null>(null)
@@ -38,7 +41,7 @@ export function TimeChangeModal({ timetableId, baseVersion, ws, occurrence, onCl
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit scheduled time">
-      <div className="modal-card sched-modal">
+      <div className="modal-card sched-modal" ref={ref}>
         <div className="modal-head"><div><div className="eyebrow">Explicit time change</div><h2>Edit scheduled bell time</h2></div><button type="button" className="btn-icon" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
         <div className="modal-body">
           <p className="builder-meta"><Clock size={14} aria-hidden="true" /> Current: {occurrence.startTime || '—'}–{occurrence.endTime || '—'}. Drag-and-drop never changes actual times; use this editor to preview and confirm an intentional time change.</p>

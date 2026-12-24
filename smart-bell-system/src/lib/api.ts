@@ -52,28 +52,84 @@ export interface Draft {
   patch: Record<string, unknown>
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+let accessToken = ''
+let csrfToken = ''
+let refreshInFlight: Promise<boolean> | null = null
+
+function readCookie(name: string): string {
+  const pair = document.cookie.split(';').map((v) => v.trim()).find((v) => v.startsWith(`${name}=`))
+  return pair ? decodeURIComponent(pair.slice(name.length + 1)) : ''
+}
+
+export function setAccessToken(token: string) { accessToken = token }
+export function getAccessToken() { return accessToken }
+export function clearAccessToken() { accessToken = ''; csrfToken = '' }
+
+function headersFor(init?: RequestInit, retry = false): HeadersInit {
+  const headers = new Headers({ 'Content-Type': 'application/json', ...(init?.headers || {}) })
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+  const method = (init?.method || 'GET').toUpperCase()
+  if (!retry && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const token = csrfToken || readCookie('sb_csrf')
+    if (token) headers.set('X-CSRF-Token', token)
+  }
+  return headers
+}
+
+export async function refreshSession(): Promise<{ user: AuthUser; accessToken: string; csrfToken: string } | null> {
+  if (refreshInFlight) { const ok = await refreshInFlight; return ok ? { user: currentUser, accessToken, csrfToken } : null }
+  refreshInFlight = (async () => {
+    const token = csrfToken || readCookie('sb_csrf')
+    const res = await fetch('/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...(token ? { 'X-CSRF-Token': token } : {}) },
+      body: '{}',
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.accessToken) { clearAccessToken(); currentUser = null as unknown as AuthUser; return false }
+    accessToken = String(data.accessToken)
+    csrfToken = String(data.csrfToken || readCookie('sb_csrf'))
+    currentUser = data.user
+    return true
+  })()
+  try { return await refreshInFlight ? { user: currentUser, accessToken, csrfToken } : null }
+  finally { refreshInFlight = null }
+}
+
+let currentUser: AuthUser = null as unknown as AuthUser
+
+async function request<T>(path: string, init?: RequestInit, retry = false): Promise<T> {
   const res = await fetch(path, {
     credentials: 'include',
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: headersFor(init, retry),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) {
+    if (res.status === 401 && !retry && !path.startsWith('/api/auth/')) {
+      const refreshed = await refreshSession()
+      if (refreshed) return request<T>(path, init, true)
+      throw new Error('Session expired. Please sign in again.')
+    }
+    throw new Error(data.error || `Request failed (${res.status})`)
+  }
   return data as T
 }
 
 export const api = {
-  getMe: () => request<{ user: AuthUser }>('/api/auth/me').then((r) => r.user),
+  getMe: () => request<{ user: AuthUser }>('/api/auth/me').then((r) => { currentUser = r.user; return r.user }),
   login: (email: string, password: string) =>
-    request<{ user: AuthUser; ok: boolean }>('/api/auth/login', {
+    request<{ user: AuthUser; accessToken: string; csrfToken: string; ok: boolean }>('/api/auth/login', {
       method: 'POST', body: JSON.stringify({ email, password }),
-    }).then((r) => r.user),
+    }).then((r) => { accessToken = r.accessToken; csrfToken = r.csrfToken; currentUser = r.user; return r.user }),
   register: (name: string, email: string, password: string) =>
-    request<{ user: AuthUser; ok: boolean }>('/api/auth/register', {
+    request<{ user: AuthUser; accessToken: string; csrfToken: string; ok: boolean }>('/api/auth/register', {
       method: 'POST', body: JSON.stringify({ name, email, password }),
-    }).then((r) => r.user),
-  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+    }).then((r) => { accessToken = r.accessToken; csrfToken = r.csrfToken; currentUser = r.user; return r.user }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }).then((r) => { clearAccessToken(); currentUser = null as unknown as AuthUser; return r }),
+  getSessions: () => request<{ sessions: { id: string; createdAt: string; lastUsedAt: string | null; idleExpiresAt: string; absoluteExpiresAt: string; userAgent: string; ip: string; current: boolean }[] }>('/api/auth/sessions'),
+  revokeSession: (id: string) => request<{ ok: boolean }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getSchedule: () => request<Schedule>('/api/schedule'),
   getStatus: () => request<Record<string, unknown>>('/api/status'),
   getToday: () => request<string[]>('/api/today'),

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Swal from 'sweetalert2'
 import { AlertTriangle, BellRing, CheckCircle2, Clock, Copy, FileSpreadsheet, History, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import { api, type AuditEvent, type BellStatus, type VersionRecord } from '../../lib/api'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 interface Props {
   currentTimetableId: string
@@ -26,6 +27,8 @@ interface CatalogTimetable {
 type Tab = 'timetables' | 'versions' | 'bell' | 'audit'
 
 export function VersionControlModal({ currentTimetableId, onClose, onOpenTimetable, onOpenImport, onBellChanged }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref, onClose, true)
   const [tab, setTab] = useState<Tab>('timetables')
   const [timetables, setTimetables] = useState<CatalogTimetable[]>([])
   const [versions, setVersions] = useState<VersionRecord[]>([])
@@ -100,7 +103,7 @@ export function VersionControlModal({ currentTimetableId, onClose, onOpenTimetab
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Version control and bell configuration">
-      <div className="modal-card sched-modal" style={{ maxWidth: '860px', maxHeight: '88vh' }}>
+      <div className="modal-card sched-modal" ref={ref} style={{ maxWidth: '860px', maxHeight: '88vh' }}>
         <div className="modal-head"><div><div className="eyebrow">Version control · Bell</div><h2>Timetables, Published Versions & Bell Sync</h2></div><button type="button" className="btn-icon" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
         <div className="sched-controlbar" style={{ margin: '0 18px' }}>
           {(['timetables', 'versions', 'bell', 'audit'] as Tab[]).map((t) => (

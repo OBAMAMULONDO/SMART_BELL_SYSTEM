@@ -12,6 +12,7 @@ import { mcpRouter } from './routes/mcp.js';
 import { timetableRouter } from './routes/timetables.js';
 import { schedulingRouter } from './routes/scheduling.js';
 import { versioningRouter } from './routes/versioning.js';
+import { requireCsrf } from './middleware/auth.js';
 
 export async function createApp() {
   const app = express();
@@ -24,6 +25,7 @@ export async function createApp() {
     req.cookies = Object.fromEntries(header.split(';').map(v=>v.trim()).filter(Boolean).map(p=>{ const i=p.indexOf('='); return [decodeURIComponent(p.slice(0,i)), decodeURIComponent(p.slice(i+1))]; }));
     next();
   });
+  app.use(requireCsrf);
 
   // Binds per-request PostHog context (session/distinct id headers, url, method).
   // requireAuth then overrides the distinct id with the authenticated user's id.

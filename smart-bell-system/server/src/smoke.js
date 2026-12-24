@@ -18,8 +18,8 @@ async function run() {
 
   const email = `smoke+${Date.now()}@example.test`;
   const reg = await post('/api/auth/register', { name: 'Smoke Admin', email, password: 'smoke-pass-1234' });
-  const cookie = (reg.res.headers.get('set-cookie') || '').split(';')[0];
-  const authHeaders = { ...headers, cookie };
+  const accessToken = reg.body.accessToken;
+  const authHeaders = { ...headers, authorization: `Bearer ${accessToken}` };
   const me = await get('/api/auth/me', authHeaders);
   const wrongLogin = await post('/api/auth/login', { email, password: 'wrong-password' });
   const login = await post('/api/auth/login', { email, password: 'smoke-pass-1234' });
