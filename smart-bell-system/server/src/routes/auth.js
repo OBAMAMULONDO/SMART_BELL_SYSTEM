@@ -57,7 +57,7 @@ authRouter.get('/auth/:provider/start', (req, res) => {
     // Dev-safe stub: no real OAuth creds configured; simulate callback locally.
     const stubCode = `stub-${provider}`;
     stateStore.set(stubCode, { provider, next, stub: true, created: Date.now() });
-    return res.redirect(`${env.apiBaseUrl}/api/auth/${provider}/callback?code=${encodeURIComponent(stubCode)}&state=${encodeURIComponent(state)}`);
+    return res.redirect(`/api/auth/${provider}/callback?code=${encodeURIComponent(stubCode)}&state=${encodeURIComponent(state)}`);
   }
   const u = new URL(cfg.authUrl);
   u.searchParams.set('client_id', cfg.clientId);
