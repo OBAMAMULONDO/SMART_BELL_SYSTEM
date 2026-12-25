@@ -112,6 +112,8 @@ const CSRF_EXEMPT_PATHS = new Set([
   '/api/auth/github/start',
   '/api/auth/google/callback',
   '/api/auth/github/callback',
+  '/api/esp32/ack',
+  '/api/esp32/heartbeat',
 ]);
 
 export function requireCsrf(req, res, next) {

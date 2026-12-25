@@ -14,6 +14,7 @@ import { timetableRouter } from './routes/timetables.js';
 import { schedulingRouter } from './routes/scheduling.js';
 import { versioningRouter } from './routes/versioning.js';
 import { reportsRouter } from './routes/reports.js';
+import { deviceRouter, esp32Router } from './routes/deviceRoutes.js';
 import { requireCsrf } from './middleware/auth.js';
 import { applySecurity, blockSensitiveStatic, errorHandler, notFoundHandler, readLimiter, writeLimiter } from './middleware/security.js';
 import { sanitizeRequest } from './middleware/sanitize.js';
@@ -59,6 +60,7 @@ export async function createApp() {
   app.locals.dbMode = dbMode;
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.use('/api/esp32', esp32Router);
   app.use('/api', authRouter);
   app.use('/api', statusRouter);
   app.use('/api', scheduleRouter);
@@ -67,6 +69,7 @@ export async function createApp() {
   app.use('/api', versioningRouter);
   app.use('/api', reportsRouter);
   app.use('/api', timetableRouter);
+  app.use('/api/device', deviceRouter);
   app.use('/api', notFoundHandler);
   app.use(notFoundHandler);
 
