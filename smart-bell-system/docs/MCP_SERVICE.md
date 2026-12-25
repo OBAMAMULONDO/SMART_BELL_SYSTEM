@@ -1,53 +1,102 @@
-Adding a **BYOK (Bring Your Own Key) MCP assistant** inside your Smart Bell Management System is a strong feature—as long as the AI is treated as a **scoped, rate-limited operator** rather than a raw database agent.
+# MCP_SERVICE.md — AI Assistant & Scoped MCP Service
 
-### 1. UX: Where It Lives
+**Status:** Partially implemented in the Smart Bell slice; this document specifies the target assistant for the Timetable & Substitution Management System.  
+**Cross-references:** `AUTHENTICATION.md`, `ARCHITECTURE.md` §4.15 & §7, `REQUIREMENTS.md` §5 & §11, `design-system/UI_DESIGN.md` §10 & `screens-and-states.md` §27, `SYSTEM_OVERRIDE.md` rules 7–9.
 
-* **Connect external parties / tools (Settings page):** A dedicated integration card where a tenant/admin selects their AI provider (e.g., Gemini, OpenAI, Anthropic), pastes an API key, tests the connection, and toggles MCP tools on/off. Once saved, the UI only shows a masked status (e.g., `Connected ••••rSj8`)—never the raw key again.
-* **"Ask For Help" button / drawer:** A compact floating button or slide-over panel in the dashboard that opens a scoped chat scoped to the current tenant, active timetable, and developer/system docs.
+---
 
-### 2. Encrypted Key Storage & Backend Execution
+## 1. Role & Non-Negotiable Boundary
 
-* **Encrypt at rest, decrypt only in memory:** Encrypt each user/tenant API key on the backend using **AES-256-GCM** with a server-side master key (or KMS) before saving it to MySQL, storing `ciphertext`, `iv`, and `authTag` alongside a `key_hint` (last 4 chars).
-* **Never send secrets to the browser or MCP tool payloads:** The frontend only sends `{ prompt, contextRoute }` authenticated by the user's session/JWT. The Node.js backend decrypts the API key strictly inside the request handler, calls the AI provider, and discards the plaintext key when the request finishes.
-* **Tenant isolation:** Every DB read/write inside the MCP server must enforce `tenant_id` from the verified session—never trust a `tenant_id` passed by the model.
+The AI assistant helps administrators author and analyze timetables. **AI must never directly modify published timetables** and must never bypass approval (`SYSTEM_OVERRIDE.md` rule 9).
 
-### 3. MCP Service: Read vs. Action Tools
+Every schedule-changing AI operation follows this exact sequence:
+1. Read current data through scoped read tools.
+2. Generate proposed changes (structured diff).
+3. Validate the proposal with the shared `validateAssignment` / `validateTimetable` engine (`ARCHITECTURE.md` §7).
+4. Display a diff preview card in the **Ask For Help - Smart Bell AI** drawer (`Approve & Apply` / `Reject`).
+5. Require explicit administrator approval (`school_admin` / `super_admin`).
+6. Apply approved changes through standard validated endpoints with a fresh server-side validation check.
+7. Record an audit entry in `ai_action_audit_log` and `audit_logs`.
 
-Expose narrow, schema-validated MCP tools instead of raw SQL or arbitrary endpoints:
+---
 
-* **Read tools (safe to auto-run):** `get_active_timetable`, `get_period_overrides`, `get_bell_health`, `get_docs_snippet`.
-* **Mutation tools (require confirmation):** `draft_timetable_change`, `toggle_period_mute`, `create_day_override`.
-* **Human-in-the-loop preview:** When the user asks to *"add a 10-period exam schedule"* or *"shift Friday's break by 10 minutes,"* the AI returns a structured diff/preview in the **"Ask For Help"** drawer first. Nothing commits to the live bell schedule until the user clicks **Approve & Apply**.
+## 2. Capabilities
 
-### 4. Keeping the AI Inside System & Developer Scope
+Read/analysis (auto-run):
+- Draft a timetable proposal for a class/term.
+- Recommend teacher assignments (qualified + available + lowest workload).
+- Identify teacher conflicts and double-booking.
+- Identify room conflicts and type/capacity mismatches.
+- Suggest replacement teachers for absences (smart substitutions).
+- Find scheduling gaps and under-utilized periods.
+- Recommend better period allocation respecting weekly subject requirements.
+- Analyze teacher workloads.
+- Summarize substitutions for a date/week.
 
-Prompt instructions alone can be bypassed, so enforce boundaries in **three layers**:
+Mutation (draft-only until approved):
+- `draft_timetable_change`, `create_assignment_draft`, `draft_substitution`, `move_assignment_draft`, `draft_period_change`.
 
-1. **System prompt contract:** Restrict answers to Smart Bell timetables, overrides, relays, API/webhook usage, and architecture/developer docs; refuse unrelated general questions with a short redirect.
-2. **Tool allowlist:** Only attach Smart Bell MCP tools (no web search, shell, or unrelated connectors).
-3. **Output/topic guard:** Validate tool arguments strictly (e.g., valid `HH:MM` ranges, non-overlapping periods, RBAC role checks) before returning a draft.
+---
 
-### 5. Rate Limiting So You Don't Hit AI Limits
+## 3. MCP Tool Allowlist
 
-Agent loops can fire multiple tool calls per turn, so layer limits on the backend:
+Only narrow, schema-validated tools are attached — no raw SQL, shell, web search, or arbitrary HTTP.
 
-* **Per-user & per-tenant token buckets** (e.g., requests/minute and daily token/call cap per `tenant_id`).
-* **Max tool-call loop cap** (e.g., at most 3–5 MCP tool rounds per user message) to stop runaway loops.
-* **Per-tool throttling & read caching** (cache unchanged timetables/docs for 30–60s so repeated reads don't burn quota).
-* **Graceful `429` handling:** Surface `Retry-After` / remaining quota in the drawer and fall back to deterministic UI links/docs when throttled.
+| Tool | Kind | Scope |
+| --- | --- | --- |
+| `get_active_timetable` | Read | Current class/term hydrated assignments |
+| `get_teacher_schedule` | Read | One teacher's assignments + availability |
+| `get_room_availability` | Read | Free/busy rooms by date/period |
+| `get_substitutions` | Read | Substitution list/filter |
+| `validate_candidate` | Read | Dry-run shared validation engine |
+| `draft_timetable_change` | Draft | Proposed assignment/period diff |
+| `draft_substitution` | Draft | Proposed replacement diff |
+| `get_docs_snippet` | Read | Project docs guidance |
 
-### 6. Minimal Database & Audit Shape
+Output/topic guard: validate tool arguments (`HH:MM`, valid IDs, tenant scope, RBAC) before returning a draft; refuse off-topic requests with a short redirect.
 
-| Table / Field | Purpose |
+---
+
+## 4. Provider Integration & BYOK Security
+
+- Providers: OpenAI, Gemini, Anthropic (configurable in Settings → Connect external parties / tools).
+- **AES-256-GCM** encryption at rest via `server/src/utils/crypto.js`; stores `ciphertext`, `iv`, `authTag`, and `keyHint` (last 4 chars). Plaintext key exists only in memory inside the request handler and is discarded immediately.
+- Frontend sends only `{ prompt, contextRoute, provider }` with the session cookie; never sends the raw key. UI shows only a masked hint (`••••rSj8`).
+- BYOK allowed in non-dev only when the tenant has a saved encrypted enabled key; otherwise deterministic mock fallback (implemented behavior per user adjustment).
+- All DB reads/writes enforce `tenantId` from the verified session — never trust a `tenantId` supplied by the model.
+
+---
+
+## 5. Rate Limiting & Tool-Call Limits
+
+- Per-user and per-tenant token buckets (`tenantRateLimit`, implemented limit `20` requests/minute on `/api/ai/assist`).
+- Daily token/call cap per tenant (planned).
+- Max tool-call loop rounds per user message: `3–5`.
+- Read-result cache for unchanged timetable/docs: `30–60s`.
+- `429` response surfaces retry-after and remaining quota in the drawer; deterministic UI fallback when throttled.
+
+---
+
+## 6. Persistence & Audit Shape
+
+Implemented models: `AiIntegration`, `AiUsageBucket`, `AiActionAuditLog` (`server/src/models/`).
+
+| Collection | Fields |
 | --- | --- |
-| `tenant_ai_integrations` | `tenant_id`, `provider`, `encrypted_key`, `iv`, `auth_tag`, `key_hint`, `is_enabled`, `updated_at` |
-| `ai_usage_buckets` | `tenant_id`, `user_id`, `window_start`, `request_count`, `tool_calls` |
-| `ai_action_audit_log` | `tenant_id`, `user_id`, `tool_name`, `payload_hash`, `status` (`draft` / `approved` / `rejected`), `created_at` |
+| `ai_integrations` | `tenantId`, `provider`, `ciphertext`, `iv`, `authTag`, `keyHint`, `isEnabled`, `updatedBy`, `updatedAt` |
+| `ai_usage_buckets` | `tenantId`, `userId`, `windowStart`, `requestCount`, `toolCalls` |
+| `ai_action_audit_log` | `tenantId`, `userId`, `toolName`, `payloadHash`, `status` (`draft`/`approved`/`rejected`/`applied`), `detail`, `createdAt` |
 
-### End-to-End Call Flow
+---
 
-1. User clicks **Ask For Help** and asks to update a timetable.
-2. Backend checks RBAC, tenant status, and rate-limit bucket.
-3. Backend loads & decrypts the tenant's API key in memory, attaches scoped MCP read/draft tools, and runs the bounded loop.
-4. MCP server executes read queries (scoped by `tenant_id`) and returns a diff card in the pop-up.
-5. User approves → standard REST/MCP write endpoint applies the schedule and logs the change to `ai_action_audit_log`.
+## 7. Implemented Endpoints (Smart Bell Slice)
+
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/ai/integration?provider=` | Masked key hint/config status |
+| `POST` | `/api/ai/integration` | Encrypt and save tenant key (admin only) |
+| `POST` | `/api/ai/assist` | Rate-limited scoped tool loop returning `reply`, `mode`, `drafts[]` |
+| `POST` | `/api/ai/apply` | Applies an approved draft via validated schedule service + audit |
+| `GET` | `/api/ai/audit` | Scoped audit history |
+
+**End-to-end flow:** user opens **Ask For Help** → backend checks RBAC + rate limit → decrypts key in memory (or mock fallback) → scoped read/draft tools → diff card shown → admin clicks **Approve & Apply** → standard validated endpoint persists change → audit entry written.

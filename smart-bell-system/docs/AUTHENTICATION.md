@@ -1,55 +1,85 @@
-# AUTHENTICATION.md — Smart School Bell System
+# AUTHENTICATION.md — Authentication & Authorization
 
-Production-grade authentication, hardening, email delivery, and public legal/info pages specification for the **Smart School Bell System**.
-
----
-
-## 1. Supported Sign-In & Account Flows
-
-1. **Google Sign-In (Primary Priority):** Default, fastest sign-in flow for school staff and administrators via OAuth/OIDC.
-2. **Email OTP Code or Magic Link:** Passwordless sign-in sending a short-lived verification code or one-time login link via **Resend**.
-3. **Email + Password Registration & Login:** Fallback account creation and sign-in with sane password rules, password visibility toggle, Caps Lock detection, and expiring reset links (never emailed plaintext passwords).
+**Status:** Target specification for the Timetable & Substitution Management System, aligned with implemented Smart Bell auth slice where noted.  
+**Cross-references:** `REQUIREMENTS.md` §2 (role matrix), `ARCHITECTURE.md` §4.1 & §5, `MCP_SERVICE.md`, `SYSTEM_OVERRIDE.md` rules 7–8.
 
 ---
 
-## 2. Security & Auth Hardening
+## 1. Identity Model
 
-- **Transport & Cookie Discipline:** Enforce HTTPS/HSTS. Store session identifiers in `HttpOnly`, `Secure`, and `SameSite` cookies rather than `localStorage` bearer/session tokens.
-- **Parameterized Queries & Sanitization:** Use parameterized DB queries/ORMs and strict output escaping; never interpolate credentials or render raw HTML from error or redirect strings.
-- **Rate Limiting, Backoff & Bot Defense:** Throttle auth, OTP, and magic-link endpoints by IP, identifier, and ASN; apply progressive delays or Turnstile/CAPTCHA only on elevated risk.
-- **Generic Failure Responses:** Return uniform error messages on login failures to prevent account enumeration while writing detailed diagnostic events to server-side audit logs.
-- **Anti-CSRF & Open-Redirect Guards:** Protect state-changing auth routes with CSRF tokens or Fetch metadata checks, and validate `returnTo` / `next` URLs against an explicit allowlist.
-- **Session Lifecycle Controls:** Rotate session IDs/refresh tokens on sign-in, enforce idle and absolute timeouts, and support immediate revocation on logout or compromise.
-- **Payload Encoding / Decoding:** Encode outgoing auth/email request payloads and decode incoming responses consistently at the transport/API boundary (paired with TLS and schema validation; never treat encoding as a substitute for encryption or hashing).
+Users belong to a school tenant (`tenantId`) and hold one role: `super_admin`, `school_admin`, `timetable_manager`, `teacher`, `viewer`. Role capabilities are defined in `REQUIREMENTS.md` §2 and enforced **server-side on every request**; UI gating is a convenience only.
 
 ---
 
-## 3. Resend Email Delivery (OTP & Magic Links)
+## 2. Registration & Login
 
-- **Provider:** **Resend** transactional email API.
-- **Configuration (Environment Variables Only — Never Commit Secrets):**
-  - `RESEND_API_KEY` — Resend API key (supplied at deploy/runtime).
-  - `RESEND_FROM_EMAIL` — Verified sender address (e.g., `noreply@yourdomain.rw`).
-  - `AUTH_PAYLOAD_SECRET` — Server-side key used for encoding/decoding auth envelopes where required.
-- **Behavior:** Codes and magic links expire quickly, are single-use, and are rate-limited per recipient and IP.
+1. **Google OAuth (primary):** OIDC authorization-code flow; backend exchanges code with `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, verifies `id_token`, creates or links a `User` by provider ID/email, and issues an app session.
+2. **GitHub OAuth (staff/admin):** Same backend-only exchange with `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.
+3. **Email + password registration & login (fallback):**
+   - Password hashing with `argon2id` (or `bcrypt` cost >= 12); never plaintext, never reversible encryption.
+   - Minimum 12 characters, email normalized lowercase, unique per tenant.
+   - Generic failure message (`"Invalid credentials"`) to prevent account enumeration; detailed reason logged server-side without secrets.
+4. **Email OTP / Magic Link (planned, Resend):** single-use, 10-minute expiry, rate-limited per recipient and IP, `RESEND_API_KEY` / `RESEND_FROM_EMAIL` env-only.
 
----
-
-## 4. UX, Forms, Accessibility & Multi-Tab Sync
-
-- **Browser & Ergonomics:** Proper `autocomplete` attributes (`username`, `current-password`, `one-time-code`), paste allowed, inline validation, show/hide password toggle, Caps Lock warning, and submit-button lock during in-flight requests.
-- **Recovery & Continuity:** Carry entered email into forgot-password/OTP flows and preserve the intended destination across redirects.
-- **Cross-Tab Sync:** Broadcast login, logout, and session-expiry events via `BroadcastChannel` (with `storage` fallback) so stale tabs stop firing unauthorized calls.
-- **Accessibility & Telemetry:** Explicit `<label>` bindings, logical tab order, focus management on errors/OTP steps, `aria-live` announcements, and structured audit logs (success, failure reason, MFA/OTP challenge, latency—never raw passwords, tokens, or API keys).
-- **Decoupled Auth Boundary:** Keep UI state separate from token/session refresh queues with single-flight refresh locks to avoid race-condition logouts.
+**OAuth redirect flow (implemented slice):** `/api/auth/google/start` (Gmail-only UI) → Google → `/api/auth/google/callback` → `?next` validated against allowlist → sets HttpOnly `sb_session` cookie → redirects to `next`. With blank Google credentials, `/start` redirects to `/login?error=oauth_not_configured`; no auto-login stub.
 
 ---
 
-## 5. Brand Identity & Public Pages
+## 3. Session & Token Handling
 
-- **Brand Logo:** Display the system logo cleanly in the auth header, navigation bar, and emails using the flat green/white/black design rules (no gradients, no emojis).
-- **Required Public & Info Pages:**
-  - **`/privacy-policy`** — Data collection, OAuth/Resend email handling, retention, and school privacy terms.
-  - **`/help`** — Sign-in troubleshooting, OTP/magic-link guide, Lantiv Excel import help, and bell sync FAQs.
-  - **`/about`** — Intended school use cases (Lantiv timetables, 10-chamber schedules, Rwanda CAT clock sync, ESP32 + RTC hardware) and developer information.
-  - **Additional Policy/Info Routes (as needed):** `/terms` (Terms of Use) and `/security` (Responsible disclosure / auth notes).
+- Session token stored in `HttpOnly`, `Secure` (production), `SameSite=Lax` cookie named `sb_session`. **Never** store session tokens or OAuth secrets in `localStorage`.
+- Current implementation uses an in-memory `sessions` Map (`server/src/middleware/auth.js`) with cryptographically random tokens and an 8-hour TTL. `requireAuth` strictly returns `401` without a valid session (no dev bypass). **Production target:** persistent session store with absolute timeout, rotation, and cross-tab sync.
+- Anti-CSRF: `SameSite` cookie + Origin/Referer check or CSRF token on state-changing requests; allowlist for `next`/`returnTo` redirects (already implemented in `server/src/routes/auth.js`).
+- Cross-tab sync via `BroadcastChannel` (fallback `storage` event) for login/logout/session-expiry.
+- Rate limiting on `/api/auth/*` by IP and identifier with progressive backoff.
+
+---
+
+## 4. Protected Routes & Backend Authorization
+
+| Layer | Mechanism |
+| --- | --- |
+| Frontend routes | `App.tsx` route guard: unauthenticated → read-only demo with no data; any data-entry attempt → `/login`; unauthorized role → `403` state; Teacher/Viewer see read-only UI. |
+| Backend routes | `requireAuth` attaches `req.user` from cookie/Bearer token; `requireRole('school_admin', ...)` enforces matrix; `req.user.tenantId` scopes every query. |
+| Sensitive endpoints | Publish, unpublish, user/role management, BYOK key save, and audit reads require `school_admin` or `super_admin`. |
+| AI endpoints | `requireAdmin` + `tenantRateLimit` + explicit approval gate (`MCP_SERVICE.md`). |
+
+**Never expose** `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, `AUTH_PAYLOAD_SECRET`, `RESEND_API_KEY`, or tenant BYOK keys to frontend code, bundles, or logs. Secrets live in `server/.env` (gitignored) / runtime secret store.
+
+---
+
+## 5. Password Security & Account Recovery
+
+- Argon2id hashing with unique salt per password; periodic rehash on parameter upgrades.
+- Forgot password: rate-limited, single-use expiring reset token emailed via Resend; never email the current password.
+- Session invalidation on password change; audit entry with actor and timestamp.
+- Account lockout/backoff after repeated failures without revealing whether the account exists.
+
+---
+
+## 6. Authentication Error Handling
+
+| Status | Code | UI behavior |
+| --- | --- | --- |
+| `401` | `UNAUTHENTICATED` | Redirect to `/login`, preserve `next` destination. |
+| `403` | `FORBIDDEN` | Flat `TriangleAlert` error state, no mutation controls. |
+| `429` | `RATE_LIMITED` | Retry-after message with cooldown. |
+| Provider failure | `OAUTH_ERROR` | Generic message + retry link; server logs correlation ID only. |
+
+---
+
+## 7. Public & Policy Pages
+
+`/privacy-policy`, `/help`, `/about`, `/terms`, `/security` — flat green/white/black styling, no gradients or emojis. `/about` describes the Timetable & Substitution Management System (native authoring, assignment-based model); legacy Smart Bell/hardware references are retained only while the old slice is active.
+
+---
+
+## 8. Current Implementation vs Target
+
+| Capability | Status |
+| --- | --- |
+| Gmail-only OAuth button with real Google mark, safe redirect, HttpOnly cookie, `/api/auth/me`, `/api/auth/logout` | Implemented (redirects to `/login?error=oauth_not_configured` when creds blank) |
+| Email + password registration/login with `scrypt` hashing and `20 req/min` limiter | Implemented (`server/src/utils/password.js`, `/api/auth/register`, `/api/auth/login`) |
+| Strict `requireAuth` (401 unauthenticated), in-memory sessions (8h) + `requireAdmin` | Implemented |
+| Demo preview with no data + login redirect on data entry | Implemented (`src/ui/layout/DemoPage.tsx`, `App.tsx`) |
+| Full 5-role RBAC, OTP/magic link, persistent sessions, anti-CSRF, audit | **Planned** |
