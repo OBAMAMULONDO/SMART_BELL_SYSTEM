@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { useFocusTrap } from '../hooks/useFocusTrap'
-import { DAYS, HOURS } from '../lib/schedule'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { DAYS, HOURS } from '../../lib/schedule'
 
 interface Props {
   day: number
