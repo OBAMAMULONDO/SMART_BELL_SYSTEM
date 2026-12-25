@@ -49,7 +49,28 @@ export function baseTimetable(tenantId, input = {}) {
   };
 }
 
+async function uniqueNameError(tenantId, name, excludeId = null) {
+  const clean = String(name || '').trim();
+  if (!clean) return 'Timetable name is required';
+  const others = await store.listTimetables(tenantId);
+  const clash = others.some((t) => String(t._id) !== String(excludeId) && String(t.name || '').trim().toLowerCase() === clean.toLowerCase());
+  return clash ? `A timetable named "${clean}" already exists. Choose a unique name.` : null;
+}
+
+async function uniqueCopyName(tenantId, base) {
+  const existing = new Set((await store.listTimetables(tenantId)).map((t) => String(t.name || '').trim().toLowerCase()));
+  const stem = `${String(base || 'Timetable').trim()} (Copy)`;
+  if (!existing.has(stem.toLowerCase())) return stem;
+  for (let n = 2; n <= 200; n += 1) {
+    const candidate = `${stem} ${n}`;
+    if (!existing.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${stem} ${Date.now()}`;
+}
+
 export async function createTimetableVersioned(tenantId, input, actor) {
+  const nameError = await uniqueNameError(tenantId, input?.name);
+  if (nameError) return { status: nameError === 'Timetable name is required' ? 400 : 409, error: nameError };
   const draft = calculateTimes(baseTimetable(tenantId, input)).timetable;
   const saved = await store.saveTimetable(draft);
   await record(tenantId, actor, 'timetable_created', 'timetable', saved._id, null, { name: saved.name, mode: saved.mode, version: saved.version });
@@ -79,6 +100,10 @@ export async function updateDraftVersioned(tenantId, id, body, actor, expectedVe
     return { status: 409, error: 'Timetable was updated by another session; reload and retry', timetable: current };
   }
   const patch = patchOf(body);
+  if (patch.name !== undefined) {
+    const nameError = await uniqueNameError(tenantId, patch.name, id);
+    if (nameError) return { status: nameError === 'Timetable name is required' ? 400 : 409, error: nameError };
+  }
   const calculated = calculateTimes({ ...current, ...patch, _id: current._id, tenantId, version: Number(current.version || 1) + 1 }).timetable;
   const validation = await validateFull(tenantId, calculated);
   if (validation.blocking.length) return { status: 422, error: 'Resolve blocking conflicts before saving', conflicts: validation.conflicts };
@@ -215,6 +240,8 @@ export async function manageTimetable(tenantId, id, action, body, actor) {
   if (action === 'rename') {
     const name = String(body?.name || '').trim();
     if (!name) return { status: 400, error: 'Timetable name is required' };
+    const nameError = await uniqueNameError(tenantId, name, id);
+    if (nameError) return { status: 409, error: nameError };
     const updated = await store.saveTimetable({ ...current, name });
     await record(tenantId, actor, 'timetable_renamed', 'timetable', id, { name: current.name }, { name });
     return { status: 200, timetable: updated };
@@ -225,7 +252,9 @@ export async function manageTimetable(tenantId, id, action, body, actor) {
     return { status: 200, timetable: updated };
   }
   if (action === 'duplicate') {
-    const name = String(body?.name || `${current.name} (Copy)`).trim();
+    const name = body?.name ? String(body.name).trim() : await uniqueCopyName(tenantId, current.name);
+    const nameError = await uniqueNameError(tenantId, name);
+    if (nameError) return { status: nameError === 'Timetable name is required' ? 400 : 409, error: nameError };
     const copy = { ...current, _id: undefined, name, status: 'draft', version: 1, publishedAt: null, publishedVersion: null, publishedBy: null, publishedChecksum: '', archived: false, archivedAt: null, createdAt: new Date(), updatedAt: new Date() };
     const saved = await store.saveTimetable(copy);
     await record(tenantId, actor, 'timetable_duplicated', 'timetable', saved._id, { sourceId: current._id }, { name });
