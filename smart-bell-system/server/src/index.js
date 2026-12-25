@@ -13,6 +13,7 @@ import { mcpRouter } from './routes/mcp.js';
 import { timetableRouter } from './routes/timetables.js';
 import { schedulingRouter } from './routes/scheduling.js';
 import { versioningRouter } from './routes/versioning.js';
+import { reportsRouter } from './routes/reports.js';
 import { requireCsrf } from './middleware/auth.js';
 import { applySecurity, blockSensitiveStatic, errorHandler, notFoundHandler, readLimiter, writeLimiter } from './middleware/security.js';
 import { sanitizeRequest } from './middleware/sanitize.js';
@@ -64,6 +65,7 @@ export async function createApp() {
   app.use('/api', mcpRouter);
   app.use('/api', schedulingRouter);
   app.use('/api', versioningRouter);
+  app.use('/api', reportsRouter);
   app.use('/api', timetableRouter);
   app.use('/api', notFoundHandler);
   app.use(notFoundHandler);

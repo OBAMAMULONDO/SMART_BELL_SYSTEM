@@ -280,11 +280,22 @@ export const store = {
   async ensureWorkspace(tenantId) {
     let tt = (await this.listTimetables(tenantId))[0];
     if (!tt) {
-      const base = createTimetable(tenantId, { name: 'Main Timetable', academicPeriod: 'Term 1' });
-      base.periods = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ id: `p${n}`, name: `Period ${n}`, startTime: '', endTime: '', durationMinutes: 40, enabled: true, order: n - 1 }));
+      const base = createTimetable(tenantId, { name: 'School Timetable', academicPeriod: 'Academic Year 2026' });
+      base.days = [
+        { id: 'day-1', dayOfWeek: 1, label: 'Monday', enabled: true },
+        { id: 'day-2', dayOfWeek: 2, label: 'Tuesday', enabled: true },
+        { id: 'day-3', dayOfWeek: 3, label: 'Wednesday', enabled: true },
+        { id: 'day-4', dayOfWeek: 4, label: 'Thursday', enabled: true },
+        { id: 'day-5', dayOfWeek: 5, label: 'Friday', enabled: true },
+      ];
+      base.periods = Array.from({ length: 10 }, (_, i) => ({ id: `p${i + 1}`, name: `Period ${i + 1}`, startTime: '', endTime: '', durationMinutes: 40, enabled: true, order: i }));
       base.breaks = [
-        { id: 'brk-morning', title: 'Morning Break', afterPeriodId: 'p3', startTime: '', endTime: '', durationMinutes: 15, autoAdjust: true },
-        { id: 'brk-lunch', title: 'Lunch Break', afterPeriodId: 'p5', startTime: '', endTime: '', durationMinutes: 45, autoAdjust: true },
+        { id: 'brk-morning', title: 'Morning Break', afterPeriodId: 'p3', startTime: '', endTime: '', durationMinutes: 20, autoAdjust: true },
+        { id: 'brk-lunch', title: 'Lunch Break', afterPeriodId: 'p7', startTime: '', endTime: '', durationMinutes: 40, autoAdjust: true },
+      ];
+      base.classes = [
+        { id: 'cls-l4swd', name: 'L4SWD', code: 'L4SWD', curriculumId: null, status: 'active' },
+        { id: 'cls-l3swd', name: 'L3SWD', code: 'L3SWD', curriculumId: null, status: 'active' },
       ];
       tt = calculateTimes(base).timetable;
       tt = await this.saveTimetable(tt);

@@ -11,6 +11,7 @@ import {
   Clock,
   Copy,
   FileSpreadsheet,
+  FileText,
   Layers,
   Loader2,
   Plus,
@@ -55,7 +56,10 @@ import { PeriodsManagerModal } from './PeriodsManagerModal'
 import { ReorderPeriodsModal } from './ReorderPeriodsModal'
 import { VersionControlModal } from './VersionControlModal'
 import { ExcelImportModal } from './ExcelImportModal'
+import { ReportsModal } from './ReportsModal'
 import { TimeChangeModal } from './TimeChangeModal'
+import { BuilderEmptyState } from './BuilderEmptyState'
+import type { CreateTimetableInput } from './CreateTimetableModal'
 
 const emptyProgress: Progress = { activities: [], totalRequired: 0, totalScheduled: 0, totalRemaining: 0, percent: 0, requirements: [], teacherWorkload: [] }
 
@@ -75,6 +79,8 @@ export function SchedulingWorkspace() {
   const [timingWarning, setTimingWarning] = useState<string | null>(null)
   const [showVersionControl, setShowVersionControl] = useState(false)
   const [showExcelImport, setShowExcelImport] = useState(false)
+  const [showReports, setShowReports] = useState(false)
+  const [showSetupGuide, setShowSetupGuide] = useState(true)
   const [timeEditOccurrence, setTimeEditOccurrence] = useState<Occurrence | null>(null)
   const [dirty, setDirty] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -263,6 +269,13 @@ export function SchedulingWorkspace() {
       setNotice(`Published v${res.version.version} (${res.checksum.slice(0, 10)}…)`)
       await loadTimetable(timetableId)
     } catch (e) { Swal.fire({ title: 'Cannot publish', text: e instanceof Error ? e.message : String(e), icon: 'error' }) }
+  }
+
+  const createFromEmpty = async (input: CreateTimetableInput) => {
+    const days = input.days.map((dayOfWeek, index) => ({ id: `day-${dayOfWeek}`, dayOfWeek, label: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dayOfWeek], enabled: true, order: index }))
+    const res = await api.createTimetableVersioned({ ...input, days })
+    setNotice('Timetable created')
+    await loadTimetable(String(res.timetable._id))
   }
 
   const createDraft = async () => {
@@ -495,7 +508,12 @@ export function SchedulingWorkspace() {
 
   if (loading && !ws) return <div className="state-box"><div className="state-icon"><Loader2 size={24} className="spinner" aria-hidden="true" /></div><p>Loading scheduling workspace...</p></div>
   if (error && !ws) return <div className="banner banner-error" role="alert">{error}</div>
-  if (!ws) return null
+  if (!ws) return (
+    <>
+      <BuilderEmptyState onCreate={createFromEmpty} onImport={() => setShowExcelImport(true)} />
+      {showExcelImport && <ExcelImportModal onClose={() => setShowExcelImport(false)} onImported={(id) => { setShowExcelImport(false); if (id) void loadTimetable(id); else void reload() }} />}
+    </>
+  )
 
   const blocking = conflicts.filter((c) => c.severity === 'blocking')
   const teacherQualifications = (t: Teacher) => ws.qualifications.filter((q) => q.teacherId === t._id && q.status === 'active').map((q) => q.subjectId)
@@ -511,6 +529,7 @@ export function SchedulingWorkspace() {
         </div>
         <div className="sched-topbar-actions">
           <button type="button" className="btn" onClick={() => setShowExcelImport(true)}><FileSpreadsheet size={15} aria-hidden="true" /> Import Excel</button>
+          <button type="button" className="btn" onClick={() => setShowReports(true)}><FileText size={15} aria-hidden="true" /> Reports & Export</button>
           <button type="button" className="btn" onClick={() => setShowVersionControl(true)}><BellRing size={15} aria-hidden="true" /> Versions & Bell</button>
           <button type="button" className="btn-icon" title="Undo" aria-label="Undo" disabled={!history.length || !!readOnly} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
           <button type="button" className="btn-icon" title="Redo" aria-label="Redo" disabled={!future.length || !!readOnly} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
@@ -521,6 +540,24 @@ export function SchedulingWorkspace() {
         </div>
       </div>
 
+      {showSetupGuide && ws.teachers.length === 0 && ws.subjects.length === 0 && ws.activities.length === 0 && ws.occurrences.length === 0 && (
+        <div className="builder-setup-guide surface" role="region" aria-label="Getting started">
+          <div className="builder-setup-guide-head">
+            <div className="eyebrow">Getting started</div>
+            <h2>Your timetable is empty — add your resources to begin</h2>
+            <p>Follow these steps in order. Nothing is published to the bell until you explicitly activate a version.</p>
+            <button type="button" className="btn-icon" aria-label="Dismiss setup guide" onClick={() => setShowSetupGuide(false)}><X size={15} /></button>
+          </div>
+          <div className="builder-setup-guide-actions">
+            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setClassEdit(null)}><Users size={15} aria-hidden="true" /> 1. Add a class</button>
+            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setSubjectEdit(null)}><BookOpen size={15} aria-hidden="true" /> 2. Add a subject</button>
+            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setTeacherEdit(null)}><UserPlus size={15} aria-hidden="true" /> 3. Add a teacher</button>
+            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setRoomEdit(null)}><Building2 size={15} aria-hidden="true" /> 4. Add a room</button>
+            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setActivityEdit(null)}><Layers size={15} aria-hidden="true" /> 5. Add an activity</button>
+            <button type="button" className="btn" onClick={() => setShowExcelImport(true)}><FileSpreadsheet size={15} aria-hidden="true" /> Or import Excel</button>
+          </div>
+        </div>
+      )}
       {notice && <div className={`banner ${blocking.length ? 'banner-error' : 'banner-success'} builder-notice`} role="status"><CheckCircle2 size={16} aria-hidden="true" /> {notice}</div>}
       {blocking.length > 0 && <div className="banner banner-error builder-notice" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {blocking.length} blocking conflict{blocking.length === 1 ? '' : 's'} must be resolved before saving or publishing.</div>}
       {timingWarning && <div className="banner banner-error builder-notice" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {timingWarning}<button type="button" className="btn-icon" aria-label="Dismiss warning" style={{ marginLeft: 'auto' }} onClick={() => setTimingWarning(null)}><X size={14} /></button></div>}
@@ -535,7 +572,7 @@ export function SchedulingWorkspace() {
           ))}
         </div>
         <select className="input builder-select" aria-label="Select resource" value={resourceId} onChange={(e) => { setResourceId(e.target.value); setSelection(null); setMatches(null) }}>
-          {currentResources.length === 0 ? <option value="">No {perspective}s yet</option> : currentResources.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+          {currentResources.length === 0 ? <option value="">No {perspective === 'class' ? 'classes' : `${perspective}s`} yet</option> : currentResources.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
         </select>
         <select className="input sched-mode-select" aria-label="Timetable mode" value={ws.mode} disabled={!!readOnly} onChange={(e) => applyLocal({ ...ws, mode: e.target.value })}>
           <option value="regular">Regular</option><option value="exam">Exam</option><option value="half-day">Half day</option><option value="holiday">Holiday</option>
@@ -624,6 +661,7 @@ export function SchedulingWorkspace() {
       {timeEditOccurrence && <TimeChangeModal timetableId={timetableId} baseVersion={baseVersion} ws={ws} occurrence={timeEditOccurrence} onClose={() => setTimeEditOccurrence(null)} onApplied={() => { setTimeEditOccurrence(null); void loadTimetable(timetableId) }} />}
       {showExcelImport && <ExcelImportModal onClose={() => setShowExcelImport(false)} onImported={(id) => { setShowExcelImport(false); if (id) void loadTimetable(id); else void reload() }} />}
       {showVersionControl && <VersionControlModal currentTimetableId={timetableId} onClose={() => setShowVersionControl(false)} onOpenTimetable={(id) => { setShowVersionControl(false); void loadTimetable(id) }} onOpenImport={() => { setShowVersionControl(false); setShowExcelImport(true) }} onBellChanged={() => void reload()} />}
+      {showReports && <ReportsModal workspace={ws} timetableId={timetableId} onClose={() => setShowReports(false)} />}
     </div>
   )
 }

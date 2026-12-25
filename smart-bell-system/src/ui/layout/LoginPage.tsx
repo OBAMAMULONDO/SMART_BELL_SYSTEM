@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { api, type AuthUser } from '../../lib/api'
 import { ThemeToggle } from './ThemeToggle'
 
 interface Props {
   onSuccess: (user: AuthUser) => void
-  onDemo: () => void
   dark: boolean
   onThemeToggle: () => void
 }
@@ -27,7 +26,7 @@ const errorMessages: Record<string, string> = {
   invalid_oauth_state: 'Gmail sign-in expired. Please try again.',
 }
 
-export function LoginPage({ onSuccess, onDemo, dark, onThemeToggle }: Props) {
+export function LoginPage({ onSuccess, dark, onThemeToggle }: Props) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const nameRef = useRef<HTMLInputElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
@@ -121,9 +120,7 @@ export function LoginPage({ onSuccess, onDemo, dark, onThemeToggle }: Props) {
           ) : (
             <p>Already have an account? <button type="button" className="link-btn" onClick={() => switchMode('login')}>Sign in</button></p>
           )}
-          <button type="button" className="link-btn auth-demo" onClick={onDemo}>
-            <ArrowLeft size={14} aria-hidden="true" /> Back to demo
-          </button>
+
         </div>
       </div>
     </div>

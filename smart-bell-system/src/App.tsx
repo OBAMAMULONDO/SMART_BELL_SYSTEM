@@ -18,7 +18,6 @@ import { HelpDrawer, type ChatMessage } from './ui/overlays/HelpDrawer'
 import { SettingsPage } from './ui/layout/SettingsPage'
 import { StatusPage } from './ui/layout/StatusPage'
 import { LoginPage } from './ui/layout/LoginPage'
-import { DemoPage } from './ui/layout/DemoPage'
 import { SchedulingWorkspace } from './ui/builder/SchedulingWorkspace'
 import { EmptyState, ErrorState, LoadingState, NotFoundState } from './ui/states/States'
 
@@ -62,7 +61,7 @@ function App() {
   useFocusTrap(importRef, () => setImportState(null), !!importState)
 
   const navigate = (next: Route) => {
-    window.history.pushState({}, '', next === 'dashboard' || next === 'demo' ? '/' : `/${next}`)
+    window.history.pushState({}, '', next === 'dashboard' ? '/' : `/${next}`)
     setRoute(next)
   }
 
@@ -100,7 +99,7 @@ function App() {
     } finally { setLoading(false) }
   }, [auth, provider])
 
-  useEffect(() => { if (auth && route !== 'builder' && route !== 'login' && route !== 'demo') void load() }, [auth, load, route])
+  useEffect(() => { if (auth && route !== 'builder' && route !== 'login') void load() }, [auth, load, route])
   useEffect(() => {
     if (!notice) return
     const id = window.setTimeout(() => setNotice(null), 4000)
@@ -113,8 +112,8 @@ function App() {
   }, [toast])
 
   const effectiveRoute: Route = auth
-    ? (route === 'login' || route === 'demo' ? 'builder' : route)
-    : (route === 'login' ? 'login' : 'demo')
+    ? (route === 'login' ? 'builder' : route)
+    : 'login'
 
   const onAuthSuccess = (user: AuthUser) => {
     setAuth(user)
@@ -127,7 +126,7 @@ function App() {
     setSchedule({ defaultPeriods: [], dayOverrides: [] })
     setMessages([])
     setDrawerOpen(false)
-    navigate('demo')
+    navigate('login')
   }
 
   useGSAP(() => {
@@ -256,7 +255,6 @@ function App() {
     return (
       <LoginPage
         onSuccess={onAuthSuccess}
-        onDemo={() => navigate('demo')}
         dark={theme.dark}
         onThemeToggle={theme.toggle}
       />
@@ -282,7 +280,6 @@ function App() {
             <CheckCircle2 size={16} aria-hidden="true" /> {notice}
           </div>
         )}
-        {!auth && <DemoPage onSignIn={() => navigate('login')} />}
         {auth && effectiveRoute === 'builder' && <SchedulingWorkspace />}
         {auth && effectiveRoute !== 'builder' && loading && <LoadingState label="Syncing timetable and device status..." />}
         {auth && effectiveRoute !== 'builder' && error && <ErrorState message={error} onRetry={() => void load()} />}
