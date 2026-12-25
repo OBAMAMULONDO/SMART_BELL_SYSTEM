@@ -85,11 +85,16 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
     return (days[key] || []).filter((e) => e.type === 'period_start' || e.type === 'break_start').length
   }, [days, todayDay])
 
-  const activate = async () => {
-    if (!data?.selected) return
+  const selectAndActivate = async (id: string) => {
+    const option = data?.timetables.find((t) => String(t._id) === id)
+    if (!option) return
+    if (option.isActiveBell) {
+      setSelectedId(id)
+      return
+    }
     const ok = await Swal.fire({
-      title: `Activate "${data.selected.name}" on the bell?`,
-      text: `Published v${data.selected.publishedVersion} will run on the bell. Drafts are never executed.`,
+      title: `Activate "${option.name}" on the bell?`,
+      text: `Published v${option.publishedVersion} will run on the bell, and Device Status & Bell Rules will follow it. Drafts are never executed.`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: 'Activate',
@@ -97,8 +102,9 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
     if (!ok.isConfirmed) return
     setBusy(true)
     try {
-      await api.setActiveBellSchedule(String(data.selected._id), data.selected.publishedVersion)
-      await load(String(data.selected._id))
+      await api.setActiveBellSchedule(id, option.publishedVersion)
+      setSelectedId(id)
+      await load(id)
     } catch (e) {
       Swal.fire({ title: 'Activation failed', text: e instanceof Error ? e.message : String(e), icon: 'error' })
     } finally { setBusy(false) }
@@ -137,12 +143,12 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
         <div>
           <p className="eyebrow">Bell Schedule · Verified Published Timetable · {data.timezone}</p>
           <h1>Weekly Timetable</h1>
-          <p className="subtitle">Showing published and verified timetables only. Drafts never run the bell.</p>
+          <p className="subtitle">Selecting a verified timetable activates it on the bell; Device Status and Bell Rules follow it. Drafts never run.</p>
         </div>
         <div className="page-header-actions">
           {selected?.isActiveBell
             ? <span className="status-pill"><CheckCircle2 size={14} aria-hidden="true" /> Active on bell</span>
-            : <button type="button" className="btn btn-primary" disabled={busy || !selected} onClick={() => void activate()}><BellRing size={15} aria-hidden="true" /> Activate on bell</button>}
+            : <button type="button" className="btn btn-primary" disabled={busy || !selected} onClick={() => selected && void selectAndActivate(String(selected._id))}><BellRing size={15} aria-hidden="true" /> Activate on bell</button>}
           <button type="button" className="btn" onClick={onGoBuilder}><CalendarDays size={15} aria-hidden="true" /> Open Builder</button>
         </div>
       </div>
@@ -156,8 +162,8 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
       <div className="toolbar animate-in">
         <div className="toolbar-group">
           <label className="row" style={{ gap: 8, fontSize: '0.875rem' }}>
-            <span style={{ fontWeight: 600 }}>Select timetable</span>
-            <select className="input" aria-label="Select verified timetable" value={selectedId} onChange={(e) => { setSelectedId(e.target.value); void load(e.target.value) }}>
+            <span style={{ fontWeight: 600 }}>Select &amp; activate timetable</span>
+            <select className="input" aria-label="Select and activate verified timetable" disabled={busy} value={selected?.isActiveBell ? String(selected._id) : selectedId} onChange={(e) => void selectAndActivate(e.target.value)}>
               {data.timetables.map((t) => (
                 <option key={t._id} value={t._id}>
                   {t.name} · v{t.publishedVersion}{t.createdAt ? ` · created ${new Date(t.createdAt).toLocaleDateString()}` : ''}{t.isActiveBell ? ' · Active on bell' : ''}
