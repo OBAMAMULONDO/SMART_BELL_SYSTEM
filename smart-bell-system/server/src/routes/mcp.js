@@ -8,10 +8,15 @@ import { posthog } from '../config/posthog.js';
 import { encryptSecret, decryptSecret } from '../utils/crypto.js';
 import { getSchedule, getTodayBells, putOverride, updateDefault } from '../services/scheduleService.js';
 
+import { listToolSchemas } from '../services/aiMcpService.js';
+import { buildWorkspace, loadTimetableVersioned, createTimetableVersioned } from '../services/versioningService.js';
+import { validateWorkspace } from '../services/schedulingEngine.js';
+
 export const mcpRouter = Router();
 
 function maskHint(h) { return h ? `••••${h}` : 'not-set'; }
 function payloadHash(obj) { return crypto.createHash('sha256').update(JSON.stringify(obj||{})).digest('hex').slice(0,16); }
+const actor = (req) => String(req.user?.email || req.user?.id || req.user?.name || 'system');
 
 mcpRouter.get('/ai/integration', requireAuth, requireAdmin, async (req, res) => {
   const provider = String(req.query.provider || 'openai');
@@ -140,3 +145,140 @@ mcpRouter.post('/ai/apply', requireAuth, requireAdmin, tenantRateLimit({ limit: 
 mcpRouter.get('/ai/audit', requireAuth, requireAdmin, async (req, res) => {
   res.json({ items: await store.listAudit(req.user.tenantId) });
 });
+
+mcpRouter.get('/ai/tools', requireAuth, requireAdmin, async (_req, res) => {
+  res.json({ tools: listToolSchemas() });
+});
+
+mcpRouter.post('/ai/tools/execute', requireAuth, requireAdmin, tenantRateLimit({ limit: 30 }), async (req, res) => {
+  const { name, args = {}, idempotencyKey } = req.body || {};
+  if (!name || typeof name !== 'string') return res.status(400).json({ error: 'Tool name is required' });
+  const tool = listToolSchemas().find(t => t.name === name);
+  if (!tool) return res.status(400).json({ error: 'Unknown or disallowed tool' });
+  const opKey = idempotencyKey ? `mcp:${name}:${idempotencyKey}` : null;
+  if (opKey) {
+    const existing = await store.getIdempotency(req.user.tenantId, req.user.id || req.user.userId, opKey);
+    if (existing?.result) return res.status(existing.status || 200).json(existing.result);
+  }
+  try {
+    const result = await executeTool(name, args, req);
+    const payload = result?.error ? errTool(name, result.error, result) : okTool(name, result);
+    await store.addAudit({ tenantId: req.user.tenantId, userId: req.user.id || req.user.userId, toolName: name, payloadHash: payloadHash(args), status: result?.error ? 'rejected' : 'applied', detail: { args, result: result?.error ? { error: result.error } : { ok: true } } });
+    if (opKey) await store.setIdempotency(req.user.tenantId, req.user.id || req.user.userId, opKey, payload, result?.error ? 400 : 200, name);
+    return res.status(result?.error ? 400 : 200).json(payload);
+  } catch (e) {
+    await store.addAudit({ tenantId: req.user.tenantId, userId: req.user.id || req.user.userId, toolName: name, payloadHash: payloadHash(args), status: 'rejected', detail: { error: e.message } });
+    return sendApiError(res, e, 400);
+  }
+});
+
+
+
+function okTool(name, result) { return { tool: name, ok: true, result }; }
+function errTool(name, error, extra={}) { return { tool: name, ok: false, error: String(error?.message || error), ...extra }; }
+
+async function getWorkspaceByIdOrDefault(tenantId, timetableId) {
+  const loaded = timetableId ? await loadTimetableVersioned(tenantId, timetableId) : null;
+  if (timetableId && !loaded) return null;
+  if (loaded) return { timetable: loaded.timetable, workspace: loaded.workspace, validation: loaded.validation, versions: loaded.versions };
+  const tt = await store.ensureWorkspace(tenantId);
+  const workspace = await buildWorkspace(tenantId, tt);
+  return { timetable: tt, workspace, validation: validateWorkspace(workspace), versions: await store.listVersions(tenantId, String(tt._id)) };
+}
+
+function findByName(arr, value, keys=['name','fullName','code','title']) {
+  const needle = String(value||'').trim().toLowerCase(); if (!needle) return null;
+  return (arr||[]).find(x => keys.some(k => String(x?.[k]||'').trim().toLowerCase() === needle))
+    || (arr||[]).find(x => keys.some(k => String(x?.[k]||'').trim().toLowerCase().includes(needle))) || null;
+}
+
+function normalizePreview(workspace) {
+  const days = (workspace.days||[]).filter(d=>d.enabled!==false).sort((a,b)=>a.dayOfWeek-b.dayOfWeek);
+  const periods = (workspace.periods||[]).slice().sort((a,b)=>a.order-b.order).filter(p=>p.enabled!==false);
+  const byId = (arr,id) => (arr||[]).find(x=>String(x.id||x._id)===String(id));
+  const label = (occ) => ({
+    id: occ.id,
+    day: byId(days, occ.dayId)?.label || occ.dayId,
+    dayId: occ.dayId,
+    period: byId(periods, occ.startPeriodId)?.name || occ.startPeriodId,
+    startPeriodId: occ.startPeriodId,
+    startTime: occ.startTime,
+    endTime: occ.endTime,
+    duration: occ.duration || 1,
+    class: byId(workspace.classes, occ.classId)?.name || occ.classId,
+    classId: occ.classId,
+    subject: byId(workspace.subjects, occ.subjectId)?.name || occ.subjectId,
+    subjectId: occ.subjectId,
+    teacher: byId(workspace.teachers, occ.teacherId)?.fullName || occ.teacherId,
+    teacherId: occ.teacherId,
+    room: byId(workspace.rooms, occ.roomId)?.name || '',
+    roomId: occ.roomId || null,
+  });
+  return {
+    days: days.map(d=>({id:d.id,label:d.label,dayOfWeek:d.dayOfWeek})),
+    periods: periods.map(p=>({id:p.id,name:p.name,startTime:p.startTime,endTime:p.endTime})),
+    breaks: (workspace.breaks||[]).map(b=>({id:b.id,title:b.title,afterPeriodId:b.afterPeriodId,startTime:b.startTime,endTime:b.endTime})),
+    occurrences: (workspace.occurrences||[]).map(label),
+    unscheduled: (workspace.activities||[]).filter(a => !(workspace.occurrences||[]).some(o=>o.activityId===a.id)).map(a=>({
+      activityId:a.id,
+      class: byId(workspace.classes,a.classId)?.name || a.classId,
+      subject: byId(workspace.subjects,a.subjectId)?.name || a.subjectId,
+      teacher: byId(workspace.teachers,a.teacherId)?.fullName || a.teacherId,
+      reason: 'No scheduled occurrence found for this activity',
+    })),
+  };
+}
+
+async function executeTool(name, args, req) {
+  const tenantId = req.user.tenantId;
+  const a = args || {};
+  switch (name) {
+    case 'get_timetable_context': {
+      const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId);
+      if (!ctx) return { error:'Timetable not found' };
+      const { workspace, timetable } = ctx;
+      return { timetable: { _id:timetable._id, name:timetable.name, academicPeriod:timetable.academicPeriod, mode:timetable.mode, status:timetable.status, version:timetable.version, publishedVersion:timetable.publishedVersion||null }, days:workspace.days, periods:workspace.periods, breaks:workspace.breaks, boundaries:{ startTime:workspace.startTime, endTime:workspace.endTime, autoCalculate:workspace.autoCalculate }, counts:{ classes:workspace.classes.length, teachers:workspace.teachers.length, subjects:workspace.subjects.length, rooms:workspace.rooms.length, activities:workspace.activities.length, occurrences:workspace.occurrences.length } };
+    }
+    case 'get_classes': {
+      const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' };
+      let classes = ctx.workspace.classes||[]; if (Array.isArray(a.names) && a.names.length) { const set = new Set(a.names.map(v=>String(v).toLowerCase())); classes = classes.filter(c=>set.has(String(c.name).toLowerCase())||set.has(String(c.code||'').toLowerCase())); }
+      return { classes };
+    }
+    case 'get_teachers': return { teachers: (await getWorkspaceByIdOrDefault(tenantId, a.timetableId))?.workspace.teachers || [] };
+    case 'get_subjects': return { subjects: (await getWorkspaceByIdOrDefault(tenantId, a.timetableId))?.workspace.subjects || [] };
+    case 'get_teacher_qualifications': return { qualifications: (await getWorkspaceByIdOrDefault(tenantId, a.timetableId))?.workspace.qualifications || [] };
+    case 'get_rooms': return { rooms: (await getWorkspaceByIdOrDefault(tenantId, a.timetableId))?.workspace.rooms || [] };
+    case 'get_period_plan': { const ctx = await getWorkspaceByIdOrDefault(tenantId,a.timetableId); if(!ctx) return {error:'Timetable not found'}; const w=ctx.workspace; return { days:w.days, periods:w.periods, breaks:w.breaks, startTime:w.startTime, endTime:w.endTime, autoCalculate:w.autoCalculate }; }
+    case 'get_existing_timetable': { const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' }; return { timetable:ctx.timetable, workspace: a.includePreview===false ? undefined : ctx.workspace, preview: a.includePreview===false ? undefined : normalizePreview(ctx.workspace), validation: ctx.validation }; }
+    case 'get_scheduling_requirements': { const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' }; let reqs = ctx.workspace.requirements||[]; if (Array.isArray(a.classNames)&&a.classNames.length){ const ids = new Set(ctx.workspace.classes.filter(c=>a.classNames.some(n=>String(n).toLowerCase()===String(c.name).toLowerCase())).map(c=>String(c.id))); reqs=reqs.filter(r=>ids.has(String(r.classId))); } return { requirements:reqs }; }
+    case 'get_timetable_conflicts': { const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' }; const v=validateWorkspace(ctx.workspace); return { conflicts:v.conflicts, blocking:v.blocking, progress:v.progress }; }
+    case 'get_teacher_workloads': { const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' }; const v=validateWorkspace(ctx.workspace); return { progress:v.progress }; }
+    case 'create_timetable_draft': {
+      const created = await createTimetableVersioned(tenantId, { name:a.name || `AI Timetable Draft ${new Date().toLocaleDateString('en-GB')}`, academicPeriod:a.academicPeriod||'', mode:a.mode||'regular', startTime:a.startTime||'07:00', endTime:a.endTime||'17:00', periods:a.periods, breaks:a.breaks, days:a.days }, actor(req));
+      return { timetable: { _id: created.timetable._id, name: created.timetable.name, status: created.timetable.status, version: created.timetable.version }, workspace: created.workspace, message:'Draft timetable created. Not published.' };
+    }
+    case 'generate_class_timetable':
+    case 'generate_multiple_class_timetables':
+    case 'generate_school_timetable': {
+      const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' };
+      let classIds = [];
+      if (name === 'generate_school_timetable') classIds = (ctx.workspace.classes||[]).filter(c=>c.status!=='inactive').map(c=>String(c.id));
+      else if (name === 'generate_class_timetable') {
+        const c = a.classId ? (ctx.workspace.classes||[]).find(x=>String(x.id)===String(a.classId)) : findByName(ctx.workspace.classes, a.className, ['name','code']);
+        if (!c) return { error:'Class not found' }; classIds=[String(c.id)];
+      } else {
+        const ids = Array.isArray(a.classIds) ? a.classIds.map(String) : [];
+        const byNames = Array.isArray(a.classNames) ? ctx.workspace.classes.filter(c=>a.classNames.some(n=>String(n).toLowerCase()===String(c.name).toLowerCase() || String(n).toLowerCase()===String(c.code||'').toLowerCase())).map(c=>String(c.id)) : [];
+        classIds = Array.from(new Set([...ids, ...byNames]));
+      }
+      if (!classIds.length) return { error:'No classes selected' };
+      const result = await generateForClasses(tenantId, { timetableId: ctx.timetable._id, classIds, replaceExisting: !!a.replaceExisting }, actor(req));
+      return result;
+    }
+    case 'preview_timetable': { const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' }; return { timetable:{ _id:ctx.timetable._id, name:ctx.timetable.name, status:ctx.timetable.status, version:ctx.timetable.version }, preview: normalizePreview(ctx.workspace), progress: validateWorkspace(ctx.workspace).progress }; }
+    case 'validate_timetable': { const ctx = await getWorkspaceByIdOrDefault(tenantId, a.timetableId); if (!ctx) return { error:'Timetable not found' }; return validateWorkspace(ctx.workspace); }
+    case 'get_timetable_generation_status': { const { getGenerationJob } = await import('../services/aiMcpService.js'); return { job: getGenerationJob(tenantId) }; }
+    default:
+      return { error:`Unknown tool: ${name}` };
+  }
+}
