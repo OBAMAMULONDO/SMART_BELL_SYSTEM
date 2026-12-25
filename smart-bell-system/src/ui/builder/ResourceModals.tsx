@@ -155,13 +155,13 @@ export function ClassModal({ initial, curricula, subjects, requirements, onClose
   const [code, setCode] = useState(initial?.code || '')
   const [curriculumId, setCurriculumId] = useState(initial?.curriculumId || '')
   const [status, setStatus] = useState<'active' | 'inactive'>(initial?.status || 'active')
-  const [rows, setRows] = useState(requirements.map((r) => ({ subjectId: r.subjectId, requiredPeriodsPerWeek: r.requiredPeriodsPerWeek })))
+  const [rows, setRows] = useState(() => requirements.map((r) => ({ key: `${r.subjectId}-${Math.random().toString(36).slice(2,8)}`, subjectId: r.subjectId, requiredPeriodsPerWeek: r.requiredPeriodsPerWeek })))
   const [error, setError] = useState<string | null>(null)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!name.trim()) { setError('Class name is required'); return }
     try {
-      await onSave({ id: initial?.id, name: name.trim(), code, curriculumId: curriculumId || null, status }, rows.filter((r) => r.subjectId && r.requiredPeriodsPerWeek > 0))
+      await onSave({ id: initial?.id, name: name.trim(), code, curriculumId: curriculumId || null, status }, rows.filter((r) => r.subjectId && r.requiredPeriodsPerWeek > 0).map(({ subjectId, requiredPeriodsPerWeek }) => ({ subjectId, requiredPeriodsPerWeek })))
       onClose()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   }
@@ -182,17 +182,17 @@ export function ClassModal({ initial, curricula, subjects, requirements, onClose
         </div>
         <div className="sched-field"><span>Class subject requirements (weekly periods)</span>
           <div className="sched-req-list">
-            {rows.map((r, i) => (
-              <div key={i} className="sched-req-row">
-                <select className="input" value={r.subjectId} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, subjectId: e.target.value } : x))}>
+            {rows.map((r) => (
+              <div key={r.key} className="sched-req-row">
+                <select className="input" value={r.subjectId} onChange={(e) => setRows(rows.map((x) => x.key === r.key ? { ...x, subjectId: e.target.value } : x))}>
                   <option value="">Select subject</option>
                   {subjects.filter((s) => s.isActive).map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
                 </select>
-                <input className="input" type="number" min={0} max={50} value={r.requiredPeriodsPerWeek} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, requiredPeriodsPerWeek: Number(e.target.value) || 0 } : x))} />
-                <button type="button" className="btn-icon" aria-label="Remove requirement" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 size={14} aria-hidden="true" /></button>
+                <input className="input" type="number" min={0} max={50} value={r.requiredPeriodsPerWeek} onChange={(e) => setRows(rows.map((x) => x.key === r.key ? { ...x, requiredPeriodsPerWeek: Number(e.target.value) || 0 } : x))} />
+                <button type="button" className="btn-icon" aria-label="Remove requirement" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Trash2 size={14} aria-hidden="true" /></button>
               </div>
             ))}
-            <button type="button" className="btn" onClick={() => setRows([...rows, { subjectId: '', requiredPeriodsPerWeek: 1 }])}><Plus size={13} aria-hidden="true" /> Add requirement</button>
+            <button type="button" className="btn" onClick={() => setRows([...rows, { key: `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,7)}`, subjectId: '', requiredPeriodsPerWeek: 1 }])}><Plus size={13} aria-hidden="true" /> Add requirement</button>
           </div>
         </div>
       </form>
