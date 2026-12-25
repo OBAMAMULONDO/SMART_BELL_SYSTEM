@@ -105,14 +105,14 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
       {error && <div className="banner banner-error animate-in" role="alert">{error}</div>}
       {feedback && <div className="banner banner-success animate-in" role="status"><CheckCircle2 size={15} aria-hidden="true" /> {feedback}</div>}
 
-      <div className="metrics animate-in" aria-label="Device metrics">
+      <div className="metrics animate-in" aria-label="Device metrics" data-tour="device-metrics">
         <div className="metric"><span className="metric-label"><Activity size={14} aria-hidden="true" /> CONNECTION</span><strong className="metric-value">{data?.online ? 'Online' : 'Offline'}</strong></div>
         <div className="metric"><span className="metric-label"><Bell size={14} aria-hidden="true" /> ACTIVE TIMETABLE</span><strong className="metric-value">{data?.active?.timetableId ? `${data.active.name || 'Published'} v${data.active.version ?? '—'}` : 'None'}</strong></div>
         <div className="metric"><span className="metric-label"><Clock size={14} aria-hidden="true" /> NEXT RING</span><strong className="metric-value">{nextRing ? `${nextRing.startTime}${countdown != null ? ` (${countdown}m)` : ''}` : (status?.nextBell ? String(status.nextBell) : '—')}</strong></div>
         <div className="metric"><span className="metric-label"><ShieldCheck size={14} aria-hidden="true" /> SYNC</span><strong className="metric-value">{data?.synchronized ? 'In sync' : data?.pending ? 'Pending' : 'Awaiting'}</strong></div>
       </div>
 
-      <section className="section animate-in" aria-labelledby="active-published">
+      <section className="section animate-in" aria-labelledby="active-published" data-tour="active-published">
         <div className="row space">
           <div>
             <h2 id="active-published">Active published timetable &amp; master power</h2>
@@ -144,7 +144,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
         )}
       </section>
 
-      <section className="section animate-in" aria-labelledby="esp32-commands">
+      <section className="section animate-in" aria-labelledby="esp32-commands" data-tour="esp32-commands">
         <h2 id="esp32-commands" style={{ marginBottom: 6 }}>Send ESP32 commands</h2>
         <p className="subtitle" style={{ marginBottom: 14 }}>Commands are pushed to the saved endpoint and also delivered when the ESP32 polls for its next command.</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -159,7 +159,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
         </dl>
       </section>
 
-      <section className="section animate-in" aria-labelledby="endpoint">
+      <section className="section animate-in" aria-labelledby="endpoint" data-tour="endpoint">
         <h2 id="endpoint" style={{ marginBottom: 6 }}>Saved ESP32 API endpoint</h2>
         <p className="subtitle" style={{ marginBottom: 14 }}>Loaded on login from the saved backend setting; commands POST here with the device key header.</p>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
@@ -172,7 +172,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
             <span style={{ fontSize: '0.875rem' }}>Push enabled</span>
           </label>
           <button type="button" className="btn btn-primary" disabled={!!busy || !data} onClick={saveEndpoint}>Save endpoint</button>
-          <button type="button" className="btn" disabled={!!busy || !endpointUrl.trim() || !data} onClick={testEndpoint}><Send size={15} aria-hidden="true" /> Test connection</button>
+          <button data-tour="test-endpoint" type="button" className="btn" disabled={!!busy || !endpointUrl.trim() || !data} onClick={testEndpoint}><Send size={15} aria-hidden="true" /> Test connection</button>
         </div>
         <dl className="meta-list" style={{ marginBlockStart: 16 }}>
           <div className="meta-item"><dt>Controller ID</dt><dd>{String(data?.device?.deviceId || status?.controllerId || 'SIM-ESP32-01')}</dd></div>
@@ -191,7 +191,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
         </dl>
       </section>
 
-      <section id="bell-rules" className="section animate-in" aria-labelledby="rules">
+      <section id="bell-rules" data-tour="bell-rules" className="section animate-in" aria-labelledby="rules">
         <div className="row space">
           <div>
             <h2 id="rules">Bell rules · when the bell rings</h2>

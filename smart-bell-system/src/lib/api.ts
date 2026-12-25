@@ -295,6 +295,18 @@ export const api = {
     request<{ device: DeviceStatus }>('/api/device/rules/event', { method: 'PUT', body: JSON.stringify({ key, muted }) }),
   getAuditEvents: (limit = 100) =>
     request<{ events: AuditEvent[] }>(`/api/audit?limit=${limit}`),
+  getOnboardingProgress: () =>
+    request<{ progress: OnboardingProgress }>('/api/onboarding/progress'),
+  saveOnboardingProgress: (patch: Partial<OnboardingProgress>) =>
+    request<{ progress: OnboardingProgress }>('/api/onboarding/progress', {
+      method: 'PUT', body: JSON.stringify(patch),
+    }),
+  resetOnboardingProgress: () =>
+    request<{ progress: OnboardingProgress }>('/api/onboarding/reset', {
+      method: 'POST', body: '{}',
+    }),
+  getOnboardingContext: () =>
+    request<OnboardingContext>('/api/onboarding/context'),
   getReportModel: (params: Record<string, string | number | boolean | undefined>) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
@@ -466,4 +478,47 @@ export interface AuditEvent {
   before?: unknown
   after?: unknown
   detail?: Record<string, unknown>
+}
+
+export interface OnboardingProgress {
+  tenantId: string
+  userId: string
+  version: number
+  status: 'welcome' | 'in_progress' | 'paused' | 'completed' | 'skipped'
+  section: string
+  stepKey: string
+  completedSteps: string[]
+  skippedSteps: string[]
+  verification: Record<string, unknown>
+  createdRecords: {
+    timetableIds: string[]
+    classIds: string[]
+    subjectIds: string[]
+    teacherIds: string[]
+    roomIds: string[]
+  }
+  welcomeAccepted: boolean
+  welcomeDismissed: boolean
+  startedAt: string | null
+  lastActivityAt: string | null
+  completedAt: string | null
+  skippedAt: string | null
+}
+
+export interface OnboardingContext {
+  counts: Record<string, number>
+  bell: {
+    activeTimetableId: string | null
+    activeName: string
+    activeVersion: number | null
+    timezone: string
+    eventsCount: number
+    masterEnabled: boolean
+    mutedEventsCount: number
+    deviceOnline: boolean
+    endpointUrl: string
+    endpointEnabled: boolean
+  }
+  integration: { provider: string; configured: boolean }
+  progress: Record<string, unknown> | null
 }

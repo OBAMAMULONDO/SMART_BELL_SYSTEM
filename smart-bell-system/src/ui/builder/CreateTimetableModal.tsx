@@ -19,8 +19,9 @@ interface Props {
   onCreate: (input: CreateTimetableInput) => Promise<void>
 }
 
-export function CreateTimetableModal({ initialMode = 'regular', onClose, onCreate }: Props) {
-  const [name, setName] = useState(MODE_LABELS[initialMode])
+export function CreateTimetableModal({ initialMode = 'no-mode', onClose, onCreate }: Props) {
+  // const [name, setName] = useState(MODE_LABELS[initialMode])
+  const [name ,setName] = useState('Whole School Timetable');
   const [description, setDescription] = useState('')
   const [academicPeriod, setAcademicPeriod] = useState('')
   const [mode, setMode] = useState<TimetableMode>(initialMode)
@@ -55,27 +56,27 @@ export function CreateTimetableModal({ initialMode = 'regular', onClose, onCreat
     }>
       <form id="create-tt-form" className="dialog-body" onSubmit={(e) => void submit(e)}>
         {error && <div className="banner banner-error" role="alert">{error}</div>}
-        <div className="field">
+        <div className="field" id='timetable-name-modal'>
           <label htmlFor="tt-name">Timetable name</label>
           <input id="tt-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Regular Weekly Schedule" required />
         </div>
         <div className="field-row">
-          <div className="field">
+          <div className="field" id='modes-year-modal'>
             <label htmlFor="tt-mode">Schedule mode</label>
-            <select id="tt-mode" className="input" value={mode} onChange={(e) => setMode(e.target.value as TimetableMode)}>
+            <select id="tt-mode" className="input mode-year-class" value={mode} onChange={(e) => setMode(e.target.value as TimetableMode)}>
               {Object.entries(MODE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </div>
-          <div className="field">
+          <div className="field id" id='modes-period-modal'>
             <label htmlFor="tt-period">Academic year / period</label>
             <input id="tt-period" className="input" value={academicPeriod} onChange={(e) => setAcademicPeriod(e.target.value)} placeholder="2026 Term 1" />
           </div>
         </div>
-        <div className="field">
+        <div className="field" id='modes-description-period'>
           <label htmlFor="tt-desc">Description (optional)</label>
           <input id="tt-desc" className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Weekly bell schedule" />
         </div>
-        <div className="field">
+        <div className="field" id='modes-weekdays-period'>
           <label>Applicable weekdays</label>
           <div className="builder-day-picker">
             {DAY_NAMES.map((label, idx) => {
@@ -88,7 +89,7 @@ export function CreateTimetableModal({ initialMode = 'regular', onClose, onCreat
             })}
           </div>
         </div>
-        <div className="field-row">
+        <div className="field-row" id='modes-start-end-period'>
           <div className="field">
             <label htmlFor="tt-start">Default start time</label>
             <input id="tt-start" className="input" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
@@ -98,7 +99,7 @@ export function CreateTimetableModal({ initialMode = 'regular', onClose, onCreat
             <input id="tt-end" className="input" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
           </div>
         </div>
-        <label className="row builder-switch">
+        <label className="row builder-switch" id='modes-auto-calc-period'>
           <input type="checkbox" checked={autoCalculate} onChange={(e) => setAutoCalculate(e.target.checked)} />
           Enable automatic time calculation
         </label>

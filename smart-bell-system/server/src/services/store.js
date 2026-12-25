@@ -8,6 +8,7 @@ import { Timetable } from '../models/Timetable.js';
 import { Subject, Teacher, TeacherSubjectQualification, ClassSubjectRequirement } from '../models/Scheduling.js';
 import { TimetableVersion } from '../models/TimetableVersion.js';
 import { BellState } from '../models/BellState.js';
+import { OnboardingProgress } from '../models/OnboardingProgress.js';
 import { AuditEvent } from '../models/AuditEvent.js';
 import { IdempotencyKey } from '../models/IdempotencyKey.js';
 import { AuthSession } from '../models/AuthSession.js';
@@ -24,6 +25,7 @@ const mem = {
   timetables: [],
   versions: [],
   bellStates: [],
+  onboarding: [],
   auditEvents: [],
   idempotency: [],
   authSessions: [],
@@ -446,6 +448,66 @@ export const store = {
     }
     upsert(mem.idempotency, (r) => r.key === k, record);
     return record;
+  },
+  async getOnboardingProgress(tenantId, userId) {
+    const empty = {
+      tenantId,
+      userId: String(userId),
+      version: 1,
+      status: 'welcome',
+      section: '',
+      stepKey: '',
+      completedSteps: [],
+      skippedSteps: [],
+      verification: {},
+      createdRecords: { timetableIds: [], classIds: [], subjectIds: [], teacherIds: [], roomIds: [] },
+      welcomeAccepted: false,
+      welcomeDismissed: false,
+      startedAt: null,
+      lastActivityAt: null,
+      completedAt: null,
+      skippedAt: null,
+    };
+    const merge = (doc) => doc ? {
+      ...empty, ...doc,
+      completedSteps: Array.isArray(doc.completedSteps) ? doc.completedSteps : [],
+      skippedSteps: Array.isArray(doc.skippedSteps) ? doc.skippedSteps : [],
+      verification: doc.verification && typeof doc.verification === 'object' ? doc.verification : {},
+      createdRecords: { ...empty.createdRecords, ...(doc.createdRecords || {}) },
+    } : empty;
+    if (dbMode === 'mongo') return merge(await OnboardingProgress.findOne({ tenantId, userId: String(userId) }).lean());
+    return merge(mem.onboarding.find((p) => p.tenantId === tenantId && String(p.userId) === String(userId)));
+  },
+  async saveOnboardingProgress(tenantId, userId, patch) {
+    const current = await this.getOnboardingProgress(tenantId, userId);
+    const created = { ...current.createdRecords, ...(patch.createdRecords || {}) };
+    for (const k of Object.keys(created)) if (!Array.isArray(created[k])) created[k] = [];
+    const value = {
+      ...current,
+      ...patch,
+      tenantId,
+      userId: String(userId),
+      completedSteps: Array.isArray(patch.completedSteps) ? patch.completedSteps : current.completedSteps,
+      skippedSteps: Array.isArray(patch.skippedSteps) ? patch.skippedSteps : current.skippedSteps,
+      verification: patch.verification && typeof patch.verification === 'object' ? patch.verification : current.verification,
+      createdRecords: created,
+      lastActivityAt: new Date().toISOString(),
+    };
+    if (dbMode === 'mongo') {
+      return OnboardingProgress.findOneAndUpdate(
+        { tenantId, userId: String(userId) },
+        { $set: value },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      ).lean();
+    }
+    upsert(mem.onboarding, (p) => p.tenantId === tenantId && String(p.userId) === String(userId), value);
+    return value;
+  },
+  async deleteOnboardingProgress(tenantId, userId) {
+    if (dbMode === 'mongo') return (await OnboardingProgress.deleteOne({ tenantId, userId: String(userId) })).deletedCount > 0;
+    const before = mem.onboarding.length;
+    mem.onboarding = mem.onboarding.filter((p) => !(p.tenantId === tenantId && String(p.userId) === String(userId)));
+    return mem.onboarding.length < before;
   },
   async createAuthSession(record) {
     const value = { revokedAt: null, familyRevokedAt: null, replacedBy: '', lastUsedAt: null, ...record, createdAt: new Date().toISOString() };

@@ -191,10 +191,125 @@ function conflict(code, severity, message, target = {}, details = {}) {
   return { code, severity, message, target, ...details };
 }
 
+//refactor the normalise and index data once and reuse index
+const normaliseCache = new WeakMap();
+//this will be used on space that read data not helpers
+function getNormalisedWorkspace(workspace) {
+  if (!workspace || typeof workspace !== 'object') return normalizeWorkspace(workspace);
+  if (normaliseCache.has(workspace)) return normaliseCache.get(workspace);
+
+  const norm = normalizeWorkspace(workspace);
+  normaliseCache.set(workspace, norm);
+
+  return norm;
+}
+
+//change the occurence slot
+
+const occurrenceSlotCache = new WeakMap();
+
+function getOccurrenceSlotIndex(ws) {
+  if (!ws || typeof ws !== 'object') {
+    return buildOccurrenceSlotIndex(ws);
+  }
+  if (occurrenceSlotCache.has(ws)) {
+    return occurrenceSlotCache.get(ws);
+  }
+  const built = buildOccurrenceSlotIndex(ws);
+  occurrenceSlotCache.set(ws, built);
+  return built;
+}
+
+function buildOccurrenceSlotIndex(ws) {
+  const occurrencesBySlot = new Map();
+  const slotsByOccurrenceId = new Map();
+
+  for (const occ of ws.occurrences || []) {
+    const slots = occurrenceSlots(occ, ws);
+    slotsByOccurrenceId.set(occ.id, slots);
+    for (const key of slots) {
+      if (!occurrencesBySlot.has(key)) {
+        occurrencesBySlot.set(key, []);
+      }
+      occurrencesBySlot.get(key).push(occ);
+    }
+  }
+
+  return { occurrencesBySlot, slotsByOccurrenceId };
+}
+
+function getCachedOccurrenceSlots(occ, ws) {
+  if (!occ || typeof occ !== 'object') return occurrenceSlots(occ, ws);
+  const { slotsByOccurrenceId } = getOccurrenceSlotIndex(ws);
+  if (occ.id && slotsByOccurrenceId.has(occ.id)) return slotsByOccurrenceId.get(occ.id);
+
+  return occurrenceSlots(occ, ws);
+}
+
+const workspaceIndexCache = new WeakMap();
+function getWorkspaceIndex(ws) {
+  if (!ws || typeof ws !== 'object') return buildWorkspaceIndex(ws);
+  if (workspaceIndexCache.has(ws)) return workspaceIndexCache.get(ws);
+
+  const build = buildWorkspaceIndex(ws);
+  workspaceIndexCache.set(ws, build);
+
+  return build;
+
+
+}
+
+function buildWorkspaceIndex(ws) {
+  const classesById = new Map();
+  for (const x of ws?.classes || []) classesById.set(x.id, x);
+
+  const teachersById = new Map();
+  for (const t of ws?.teachers || []) teachersById.set(t._id, t);
+
+  const activitiesById = new Map();
+  for (const a of ws?.activities || []) activitiesById.set(a.id, a);
+
+  const subjectsById = new Map();
+  for (const s of ws?.subjects || []) subjectsById.set(s._id, s);
+
+  const roomsById = new Map();
+  for (const r of ws?.rooms || []) roomsById.set(r.id, r);
+
+  const periodsById = new Map();
+  for (const p of ws?.periods || []) periodsById.set(p.id, p);
+
+  const occurrencesByTeacherId = new Map();
+  const occurrencesByActivityId = new Map();
+
+  for (const o of ws?.occurrences || []) {
+    if (o.teacherId) {
+      if (!occurrencesByTeacherId.has(o.teacherId)) occurrencesByTeacherId.set(o.teacherId, []);
+      occurrencesByTeacherId.get(o.teacherId).push(o);
+    }
+    if (o.activityId) {
+      if (!occurrencesByActivityId.has(o.activityId)) occurrencesByActivityId.set(o.activityId, []);
+      occurrencesByActivityId.get(o.activityId).push(o);
+    }
+  }
+
+  return {
+    classesById,
+    activitiesById,
+    periodsById,
+    subjectsById,
+    teachersById,
+    roomsById,
+    occurrencesByTeacherId,
+    occurrencesByActivityId,
+  };
+}
+
+
 export function validateCandidate({ candidate, workspace, excludeId = null, timingMode = 'move' }) {
   const conflicts = [];
   const add = (code, severity, message, target = {}, details = {}) => conflicts.push(conflict(code, severity, message, target, details));
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
+  const idx = getWorkspaceIndex(ws);
   const c = normalizeCandidate(candidate, ws);
   const candidateSlots = occurrenceSlots(c, ws);
   const span = spanPeriods(ws, c.startPeriodId, c.duration);
@@ -220,20 +335,20 @@ export function validateCandidate({ candidate, workspace, excludeId = null, timi
   if (!c.classId || !ws.classes.some((x) => x.id === c.classId && x.status !== 'inactive')) add('INVALID_CLASS', 'blocking', 'Select an active class for this occurrence.', { type: 'occurrence', id: c.id });
 
   const synthetic = c.activityId.startsWith('__');
-  const activity = ws.activities.find((a) => a.id === c.activityId);
+  const activity = idx.activitiesById.get(c.activityId);
   if (!synthetic && !activity) add('INVALID_ACTIVITY', 'blocking', 'Referenced activity does not exist.', { type: 'occurrence', id: c.id });
   else if (activity && !activity.enabled) add('ACTIVITY_DISABLED', 'blocking', `Activity "${activity.name}" is disabled.`, { type: 'activity', id: activity.id });
 
-  const subject = c.subjectId ? ws.subjects.find((s) => s._id === c.subjectId) : null;
+  const subject = c.subjectId ? idx.subjectsById.get(c.subjectId) : null;
   if (c.subjectId && !subject) add('INVALID_SUBJECT', 'blocking', 'Referenced subject does not exist.', { type: 'occurrence', id: c.id });
   else if (subject && !subject.isActive && !c.overrides?.subjectArchiveOverride) add('SUBJECT_INACTIVE', 'blocking', `Subject "${subject.name}" is inactive; new assignments are prevented.`, { type: 'subject', id: subject._id });
 
-  const classObj = ws.classes.find((x) => x.id === c.classId);
+  const classObj = idx.classesById.get(c.classId);
   if (subject && classObj?.curriculumId && subject.curriculumId && classObj.curriculumId !== subject.curriculumId) {
     add('SUBJECT_CURRICULUM_MISMATCH', 'blocking', `${subject.name} belongs to a different curriculum than ${classObj.name}.`, { type: 'subject', id: subject._id });
   }
 
-  const teacher = c.teacherId ? ws.teachers.find((t) => t._id === c.teacherId) : null;
+  const teacher = c.teacherId ? idx.teachersById.get(c.teacherId) : null;
   if (c.teacherId && !teacher) add('INVALID_TEACHER', 'blocking', 'Referenced teacher does not exist.', { type: 'occurrence', id: c.id });
   else if (teacher && !teacher.isActive) add('TEACHER_INACTIVE', 'blocking', `${teacher.fullName} is inactive.`, { type: 'teacher', id: teacher._id });
 
@@ -246,7 +361,7 @@ export function validateCandidate({ candidate, workspace, excludeId = null, timi
     }
   }
 
-  const room = c.roomId ? ws.rooms.find((r) => r.id === c.roomId) : null;
+  const room = c.roomId ? idx.roomsById.get(c.roomId) : null;
   if (c.roomId && !room) add('INVALID_ROOM', 'blocking', 'Referenced room does not exist.', { type: 'occurrence', id: c.id });
   else if (room && !room.isActive) add('ROOM_INACTIVE', 'blocking', `${room.name} is inactive.`, { type: 'room', id: room.id });
 
@@ -262,14 +377,25 @@ export function validateCandidate({ candidate, workspace, excludeId = null, timi
     }
   }
 
+  const { occurrencesBySlot } = getOccurrenceSlotIndex(ws);
   const slotSet = new Set(candidateSlots);
-  const existing = ws.occurrences.filter((o) => o.id !== excludeId);
+  const seenIds = new Set();
+  const existing = [];
+
+  for (const key of candidateSlots) {
+    for (const occ of occurrencesBySlot.get(key) || []) {
+      if (occ.id === excludeId || seenIds.has(occ.id)) continue;
+      seenIds.add(occ.id);
+      existing.push(occ);
+    }
+  }
+
   for (const other of existing) {
-    const otherSlots = occurrenceSlots(other, ws);
+    const otherSlots = getCachedOccurrenceSlots(other, ws);
     if (!otherSlots.some((s) => slotSet.has(s))) continue;
-    const otherClass = ws.classes.find((x) => x.id === other.classId)?.name || other.classId;
-    const otherActivity = ws.activities.find((a) => a.id === other.activityId)?.name || 'Activity';
-    const periodName = ws.periods.find((p) => p.id === other.startPeriodId)?.name || '';
+    const otherClass = idx.classesById.get(other.classId)?.name || other.classId;
+    const otherActivity = idx.activitiesById.get(other.activityId)?.name || 'Activity';
+    const periodName = idx.periodsById.get(other.startPeriodId)?.name || '';
     const when = `${day?.label || c.dayId} / ${periodName}`;
     if (c.classId && other.classId === c.classId) {
       add('CLASS_DOUBLE_BOOKING', 'blocking', `${otherClass} already has ${otherActivity} at ${when}.`, { type: 'class', id: c.classId }, { otherOccurrenceId: other.id });
@@ -284,14 +410,14 @@ export function validateCandidate({ candidate, workspace, excludeId = null, timi
 
   if (activity && activity.quantity > 0) {
     const required = activity.quantity * activity.length;
-    const scheduled = ws.occurrences.filter((o) => o.activityId === activity.id && o.id !== excludeId).reduce((sum, o) => sum + num(o.duration, 1), 0);
+    const scheduled = idx.occurrencesByActivityId.get(activity.id)?.filter((o) => o.id !== excludeId).reduce((sum, o) => sum + num(o.duration, 1), 0) || 0;
     if (scheduled + c.duration > required) {
       add('QUANTITY_EXCEEDED', 'blocking', `${activity.name}: ${scheduled} of ${required} required periods already scheduled; cannot add ${c.duration} more.`, { type: 'activity', id: activity.id });
     }
   }
 
   if (teacher && c.teacherId && !c.overrides?.workloadOverride) {
-    const teacherOccurrences = ws.occurrences.filter((o) => o.teacherId === teacher._id && o.id !== excludeId);
+    const teacherOccurrences = idx.occurrencesByTeacherId.get(teacher._id)?.filter((o) => o.id !== excludeId) || [];
     const dailyBefore = teacherOccurrences.filter((o) => o.dayId === c.dayId).reduce((sum, o) => sum + num(o.duration, 1), 0);
     const weeklyBefore = teacherOccurrences.reduce((sum, o) => sum + num(o.duration, 1), 0);
     if (teacher.availability.maxPerDay && dailyBefore + c.duration > teacher.availability.maxPerDay) {
@@ -332,7 +458,7 @@ function consecutiveLoad(occurrences, workspace, dayId, candidateSlots) {
   const periodOrder = orderedPeriods(workspace).map((p) => p.id);
   const occupied = new Set(candidateSlots.map((s) => s.split(':')[1]));
   for (const o of occurrences.filter((x) => x.dayId === dayId)) {
-    for (const s of occurrenceSlots(o, workspace)) occupied.add(s.split(':')[1]);
+    for (const s of getCachedOccurrenceSlots(o, workspace)) occupied.add(s.split(':')[1]);
   }
   let run = 0;
   let max = 0;
@@ -364,9 +490,10 @@ export function normalizeCandidate(candidate, workspace) {
 }
 
 export function evaluateSlots({ activityId, occurrenceId = null, teacherId, roomId, workspace }) {
-  const ws = normalizeWorkspace(workspace);
-  const activity = ws.activities.find((a) => a.id === activityId);
-  const existing = occurrenceId ? ws.occurrences.find((o) => o.id === occurrenceId) : null;
+  const ws = getNormalisedWorkspace(workspace);
+  const idx = getWorkspaceIndex(ws);
+  const activity = idx.activitiesById.get(activityId);
+  const existing = occurrenceId ? ws.occurrences.find(o => o.id === occurrenceId) : null;
   if (!activity && !existing) return {};
   const base = existing || activity;
   const result = {};
@@ -392,9 +519,10 @@ export function evaluateSlots({ activityId, occurrenceId = null, teacherId, room
 }
 
 export function rankTeachers({ subjectId, classId, dayId, startPeriodId, duration = 1, workspace }) {
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
+  const idx = getWorkspaceIndex(ws);
   const day = ws.days.find((d) => d.id === dayId);
-  const period = ws.periods.find((p) => p.id === startPeriodId);
+  const period = idx.periodsById.get(startPeriodId);
   const activeTeachers = ws.teachers.filter((t) => t.isActive);
   const qualified = [];
   const unqualified = [];
@@ -411,8 +539,9 @@ export function rankTeachers({ subjectId, classId, dayId, startPeriodId, duratio
     const assigned = validation.conflicts.find((c) => c.code === 'TEACHER_DOUBLE_BOOKING');
     const unavailable = validation.conflicts.find((c) => c.code === 'TEACHER_UNAVAILABLE_DAY' || c.code === 'TEACHER_UNAVAILABLE_PERIOD');
     const warnings = validation.conflicts.filter((c) => c.severity === 'warning');
-    const daily = ws.occurrences.filter((o) => o.teacherId === teacher._id && o.dayId === dayId).reduce((s, o) => s + num(o.duration, 1), 0);
-    const weekly = ws.occurrences.filter((o) => o.teacherId === teacher._id).reduce((s, o) => s + num(o.duration, 1), 0);
+    const teacherOccs = idx.occurrencesByTeacherId.get(teacher._id) || [];
+    const daily = teacherOccs.filter((o) => o.dayId === dayId).reduce((s, o) => s + num(o.duration, 1), 0);
+    const weekly = teacherOccs.reduce((s, o) => s + num(o.duration, 1), 0);
     const preferred = teacher.availability.preferredSlots.some((s) => s.dayId === dayId && s.periodId === startPeriodId);
     let score = 100 - warnings.length * 8 - daily * 2 - weekly * 0.4 - Math.max(0, consecutiveLoad(ws.occurrences, ws, dayId, occurrenceSlots({ dayId, startPeriodId, duration }, ws)) - 3) * 3;
     if (preferred) score += 12;
@@ -435,7 +564,7 @@ export function rankTeachers({ subjectId, classId, dayId, startPeriodId, duratio
 }
 
 export function rankRooms({ dayId, startPeriodId, duration = 1, classId, subjectId, teacherId, workspace }) {
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
   return ws.rooms.filter((r) => r.isActive).map((room) => {
     const validation = validateCandidate({ candidate: { activityId: '__match__', classId, subjectId, teacherId: null, roomId: room.id, dayId, startPeriodId, duration }, workspace: ws });
     const occupied = validation.conflicts.find((c) => c.code === 'ROOM_DOUBLE_BOOKING');
@@ -444,14 +573,16 @@ export function rankRooms({ dayId, startPeriodId, duration = 1, classId, subject
 }
 
 export function validateWorkspace(workspace) {
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
   const conflicts = [];
   const seen = new Set();
   const add = (c) => {
     const key = `${c.code}|${c.target?.type || ''}|${c.target?.id || ''}|${c.message}`;
     if (!seen.has(key)) { seen.add(key); conflicts.push(c); }
   };
-  const base = { ...ws, periods: calculateTimes(ws).timetable.periods, breaks: calculateTimes(ws).timetable.breaks };
+
+  const { timetable } = calculateTimes(ws);
+  const base = { ...ws, periods: timetable.periods, breaks: timetable.breaks };
   const dayIds = new Set(base.days.filter((d) => d.enabled !== false).map((d) => d.id));
   const periodIds = new Set(orderedPeriods(base).map((p) => p.id));
   if (!dayIds.size) add(conflict('NO_DAYS', 'blocking', 'Select at least one active school day.', { type: 'timetable' }));
@@ -471,9 +602,11 @@ export function validateWorkspace(workspace) {
 }
 
 export function calculateProgress(workspace) {
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
+  const idx = getWorkspaceIndex(ws);
   const activities = ws.activities.map((a) => {
-    const scheduled = ws.occurrences.filter((o) => o.activityId === a.id).reduce((sum, o) => sum + num(o.duration, 1), 0);
+    const actOccs = idx.occurrencesByActivityId.get(a.id) || [];
+    const scheduled = actOccs.reduce((sum, o) => sum + num(o.duration, 1), 0);
     const required = num(a.quantity, 0) * Math.max(1, Math.floor(num(a.length, 1)));
     const remaining = Math.max(0, required - scheduled);
     return {
@@ -485,7 +618,7 @@ export function calculateProgress(workspace) {
       required,
       scheduled,
       remaining,
-      occurrences: ws.occurrences.filter((o) => o.activityId === a.id).length,
+      occurrences: actOccs.length,
       percent: required > 0 ? Math.min(100, Math.round((scheduled / required) * 100)) : (scheduled > 0 ? 100 : 0),
     };
   });
@@ -519,7 +652,7 @@ export function calculateProgress(workspace) {
 }
 
 export function availabilityMatrix(teacherId, workspace) {
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
   const teacher = ws.teachers.find((t) => t._id === teacherId);
   if (!teacher) return [];
   const assigned = ws.occurrences.filter((o) => o.teacherId === teacherId);
@@ -527,7 +660,7 @@ export function availabilityMatrix(teacherId, workspace) {
     dayId: d.id,
     label: d.label,
     slots: orderedPeriods(ws).map((p) => {
-      const occ = assigned.find((o) => o.dayId === d.id && occurrenceSlots(o, ws).includes(slotKey(d.id, p.id)));
+      const occ = assigned.find((o) => o.dayId === d.id && getCachedOccurrenceSlots(o, ws).includes(slotKey(d.id, p.id)));
       let status = 'available';
       if (teacher.availability.unavailableDays.includes(d.id) || teacher.availability.unavailableSlots.some((s) => s.dayId === d.id && s.periodId === p.id)) status = 'unavailable';
       else if (teacher.availability.preferredSlots.some((s) => s.dayId === d.id && s.periodId === p.id)) status = 'preferred';
@@ -538,7 +671,7 @@ export function availabilityMatrix(teacherId, workspace) {
 }
 
 export function resourceView(workspace, perspective = {}) {
-  const ws = normalizeWorkspace(workspace);
+  const ws = getNormalisedWorkspace(workspace);
   const { type, id } = perspective;
   if (!type || !id) return ws.occurrences;
   return ws.occurrences.filter((o) => {
@@ -552,6 +685,6 @@ export function resourceView(workspace, perspective = {}) {
 }
 
 export function prepareWorkspace(input) {
-  const ws = normalizeWorkspace(input);
+  const ws = getNormalisedWorkspace(input);
   return { workspace: ws, ...validateWorkspace(ws) };
 }
