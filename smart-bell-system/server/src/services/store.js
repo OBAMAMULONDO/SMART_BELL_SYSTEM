@@ -177,6 +177,15 @@ export const store = {
     mem.timetables = mem.timetables.filter((t) => !(t.tenantId === tenantId && String(t._id) === String(id)));
     return mem.timetables.length < before;
   },
+  async deleteVersionsForTimetable(tenantId, timetableId) {
+    if (dbMode === 'mongo') {
+      const result = await TimetableVersion.deleteMany({ tenantId, timetableId: String(timetableId) });
+      return result.deletedCount || 0;
+    }
+    const before = mem.versions.length;
+    mem.versions = mem.versions.filter((v) => !(v.tenantId === tenantId && String(v.timetableId) === String(timetableId)));
+    return before - mem.versions.length;
+  },
   async listSubjects(tenantId) {
     if (dbMode === 'mongo') return Subject.find({ tenantId }).sort({ createdAt: 1 }).lean();
     return mem.subjects.filter((s) => s.tenantId === tenantId);

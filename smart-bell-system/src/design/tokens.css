@@ -150,6 +150,10 @@ button:disabled { cursor: not-allowed; }
 }
 .btn:disabled { opacity: 0.55; }
 .btn-primary { background: var(--color-accent-solid); border-color: var(--color-accent-solid); color: var(--color-accent-text); }
+.btn-danger { background: var(--color-error-bg); border-color: var(--color-error-border); color: var(--color-error-text); }
+@media (hover: hover) {
+  .btn-danger:hover:not(:disabled) { background: var(--color-error-border); }
+}
 .btn-icon {
   min-width: 40px;
   min-height: 40px;

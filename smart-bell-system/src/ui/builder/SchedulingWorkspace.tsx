@@ -19,6 +19,7 @@ import {
   Save,
   Send,
   SlidersHorizontal,
+  Trash2,
   Undo2,
   UserPlus,
   Users,
@@ -276,6 +277,33 @@ export function SchedulingWorkspace() {
     const res = await api.createTimetableVersioned({ ...input, days })
     setNotice('Timetable created')
     await loadTimetable(String(res.timetable._id))
+  }
+
+  const deleteCurrentTimetable = async () => {
+    if (!timetableId) return
+    const published = ws?.status === 'published'
+    const confirm = await Swal.fire({
+      title: `Delete "${ws?.name || 'this timetable'}"?`,
+      html: `This permanently removes the ${published ? 'published timetable, its published versions' : 'draft timetable'} from the database.${dirty ? ' Unsaved changes will be discarded.' : ''} The active bell schedule, if set to this timetable, will be cleared and the device will keep its last synchronized schedule.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete timetable',
+      confirmButtonColor: '#dc2626',
+    })
+    if (!confirm.isConfirmed) return
+    try {
+      await api.deleteTimetableVersioned(timetableId)
+      setTimetableId('')
+      setWs(null)
+      setDirty(false)
+      setHistory([])
+      setFuture([])
+      setSelection(null)
+      setShowSetupGuide(true)
+      setNotice('Timetable deleted')
+    } catch (e) {
+      Swal.fire({ title: 'Could not delete timetable', text: e instanceof Error ? e.message : String(e), icon: 'error' })
+    }
   }
 
   const createDraft = async () => {
@@ -537,6 +565,7 @@ export function SchedulingWorkspace() {
           <button type="button" className="btn btn-primary" disabled={!!readOnly || saving || blocking.length > 0} onClick={() => void publish()}><Send size={15} aria-hidden="true" /> Publish</button>
           {readOnly && <button type="button" className="btn" onClick={() => void createDraft()}><Copy size={15} aria-hidden="true" /> Create Draft</button>}
           <button type="button" className="btn" disabled title="Automatic scheduling is a future enhancement"><Layers size={15} aria-hidden="true" /> Automatic (Future)</button>
+          <button type="button" className="btn btn-danger" onClick={() => void deleteCurrentTimetable()}><Trash2 size={15} aria-hidden="true" /> Delete Timetable</button>
         </div>
       </div>
 
