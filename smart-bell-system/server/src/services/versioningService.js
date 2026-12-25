@@ -231,6 +231,20 @@ export async function manageTimetable(tenantId, id, action, body, actor) {
     await record(tenantId, actor, 'timetable_duplicated', 'timetable', saved._id, { sourceId: current._id }, { name });
     return { status: 201, timetable: saved, workspace: await buildWorkspace(tenantId, saved) };
   }
+  if (action === 'delete') {
+    const bell = await store.getBellState(tenantId);
+    const wasActiveBell = String(bell.active?.timetableId || '') === String(id);
+    const versionsDeleted = await store.deleteVersionsForTimetable(tenantId, id);
+    const deleted = await store.deleteTimetable(tenantId, id);
+    if (wasActiveBell) {
+      await store.saveBellState(tenantId, {
+        active: { timetableId: null, versionId: null, version: null, name: '', checksum: '', activatedAt: null, activatedBy: null },
+        device: { pendingChecksum: '', pendingVersion: null },
+      });
+    }
+    await record(tenantId, actor, 'timetable_deleted', 'timetable', id, { name: current.name, status: current.status, versionsDeleted, wasActiveBell }, null);
+    return { status: 200, ok: deleted, versionsDeleted, wasActiveBell };
+  }
   return { status: 400, error: 'Unknown timetable action' };
 }
 
