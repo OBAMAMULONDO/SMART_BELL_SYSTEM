@@ -81,14 +81,16 @@ export async function createAuthSession(user, meta = {}, existingFamilyId = '') 
 }
 
 export function setAuthCookies(res, refreshToken, csrfToken) {
+  const secure = env.nodeEnv === 'production';
   const opts = {
     httpOnly: true,
     sameSite: 'lax',
-    secure: env.nodeEnv === 'production',
+    secure,
     path: '/',
   };
   res.cookie(REFRESH_COOKIE, refreshToken, { ...opts, maxAge: IDLE_TTL_MS });
-  res.cookie(CSRF_COOKIE, csrfToken, { httpOnly: false, sameSite: 'lax', secure: opts.secure, path: '/', maxAge: IDLE_TTL_MS });
+  // CSRF token must be readable by JS for double-submit; not HttpOnly by design.
+  res.cookie(CSRF_COOKIE, csrfToken, { httpOnly: false, sameSite: 'lax', secure, path: '/', maxAge: IDLE_TTL_MS });
 }
 
 export function clearAuthCookies(res) {
