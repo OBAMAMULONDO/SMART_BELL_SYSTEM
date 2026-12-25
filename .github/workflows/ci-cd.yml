@@ -1,0 +1,196 @@
+name: CI/CD
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: ['**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            smart-bell-system/package-lock.json
+            smart-bell-system/server/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix server ci
+        working-directory: smart-bell-system
+
+      - name: Frontend lint and build
+        run: |
+          npm run lint
+          npm run build
+        working-directory: smart-bell-system
+
+      - name: Backend syntax check
+        run: |
+          set -e
+          for file in $(find src -name '*.js'); do node --check "$file"; done
+        working-directory: smart-bell-system/server
+
+      - name: Backend tests
+        run: |
+          npm run smoke
+          npm run test:scheduling
+          npm run test:versioning
+          npm run test:auth
+        working-directory: smart-bell-system/server
+
+  merge-to-staging:
+    name: Merge branch into staging and verify
+    needs: verify
+    if: github.event_name == 'push' && github.ref != 'refs/heads/staging' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            smart-bell-system/package-lock.json
+            smart-bell-system/server/package-lock.json
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge incoming branch into staging
+        run: |
+          set -e
+          git fetch origin staging || true
+          if git show-ref --verify --quiet refs/remotes/origin/staging; then
+            git checkout -B staging origin/staging
+          else
+            git checkout -B staging
+          fi
+          git merge --no-ff --no-edit "${{ github.sha }}" -m "ci: merge ${{ github.ref_name }} into staging"
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix server ci
+        working-directory: smart-bell-system
+
+      - name: Fix vulnerable packages on staging
+        run: |
+          set -e
+          npm --prefix smart-bell-system audit fix --force || true
+          npm --prefix smart-bell-system/server audit fix --force || true
+
+      - name: Audit summary (non-blocking for advisories with no fix)
+        continue-on-error: true
+        run: |
+          npm --prefix smart-bell-system audit --audit-level=high || true
+          npm --prefix smart-bell-system/server audit --audit-level=high
+
+      - name: Full staging verification
+        run: |
+          set -e
+          npm --prefix smart-bell-system run lint
+          npm --prefix smart-bell-system run build
+          for file in $(find smart-bell-system/server/src -name '*.js'); do node --check "$file"; done
+          npm --prefix smart-bell-system/server run smoke
+          npm --prefix smart-bell-system/server run test:scheduling
+          npm --prefix smart-bell-system/server run test:versioning
+          npm --prefix smart-bell-system/server run test:auth
+
+      - name: Commit dependency fixes and push staging
+        run: |
+          set -e
+          if ! git diff --quiet; then
+            git add -A
+            git commit -m "ci: apply npm audit fixes on staging"
+          fi
+          git push origin staging
+
+  merge-to-main:
+    name: Promote verified staging to main
+    needs: [verify, merge-to-staging]
+    if: always() && (needs.merge-to-staging.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/staging' && needs.verify.result == 'success'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: staging
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            smart-bell-system/package-lock.json
+            smart-bell-system/server/package-lock.json
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix server ci
+        working-directory: smart-bell-system
+
+      - name: Fix vulnerable packages before release
+        run: |
+          set -e
+          npm --prefix smart-bell-system audit fix --force || true
+          npm --prefix smart-bell-system/server audit fix --force || true
+
+      - name: Release verification
+        run: |
+          set -e
+          npm --prefix smart-bell-system run lint
+          npm --prefix smart-bell-system run build
+          for file in $(find smart-bell-system/server/src -name '*.js'); do node --check "$file"; done
+          npm --prefix smart-bell-system/server run smoke
+          npm --prefix smart-bell-system/server run test:scheduling
+          npm --prefix smart-bell-system/server run test:versioning
+          npm --prefix smart-bell-system/server run test:auth
+
+      - name: Commit dependency fixes and merge staging into main
+        run: |
+          set -e
+          if ! git diff --quiet; then
+            git add -A
+            git commit -m "ci: apply npm audit fixes before release"
+          fi
+          git push origin staging
+          git fetch origin main || true
+          if git show-ref --verify --quiet refs/remotes/origin/main; then
+            git checkout -B main origin/main
+          else
+            git checkout -B main
+          fi
+          git merge --no-ff --no-edit staging -m "ci: promote verified staging to main"
+          git push origin main
