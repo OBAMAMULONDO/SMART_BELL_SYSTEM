@@ -27,6 +27,5 @@ statusRouter.get('/status', requireAuth, async (req, res) => {
     timezone: 'Africa/Kigali',
     masterEnabled: true,
     nextBell: next,
-    dbMode: req.app.locals.dbMode,
   });
 });

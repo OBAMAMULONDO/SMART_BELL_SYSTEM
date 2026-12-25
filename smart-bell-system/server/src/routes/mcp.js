@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { sendApiError } from '../utils/httpError.js';
 import crypto from 'crypto';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { tenantRateLimit } from '../middleware/rateLimit.js';

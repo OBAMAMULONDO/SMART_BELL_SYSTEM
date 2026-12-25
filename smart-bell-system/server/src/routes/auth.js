@@ -1,23 +1,15 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { posthog } from '../config/posthog.js';
 import {
-  CSRF_COOKIE, REFRESH_COOKIE, clearAuthCookies, createAuthSession, hashRefreshToken,
+  CSRF_COOKIE, REFRESH_COOKIE, clearAuthCookies, createAuthSession,
   publicClaims, requireAuth, rotateRefreshToken, setAuthCookies,
 } from '../middleware/auth.js';
+import { authLimiter, refreshLimiter } from '../middleware/security.js';
 import { store } from '../services/store.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 
 export const authRouter = Router();
-
-const emailLimiter = rateLimit({
-  windowMs: 60_000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many authentication attempts. Try again shortly.' },
-});
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const failures = new Map();
@@ -194,7 +186,7 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
   }
 });
 
-authRouter.post('/auth/register', emailLimiter, async (req, res) => {
+authRouter.post('/auth/register', authLimiter, async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
@@ -221,7 +213,7 @@ authRouter.post('/auth/register', emailLimiter, async (req, res) => {
   authResponse(res, bundle, 201);
 });
 
-authRouter.post('/auth/login', emailLimiter, async (req, res) => {
+authRouter.post('/auth/login', authLimiter, async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   if (!EMAIL_RE.test(email) || !password) return res.status(400).json({ error: 'Enter your email and password' });
@@ -238,7 +230,7 @@ authRouter.post('/auth/login', emailLimiter, async (req, res) => {
   authResponse(res, bundle);
 });
 
-authRouter.post('/auth/refresh', async (req, res) => {
+authRouter.post('/auth/refresh', refreshLimiter, async (req, res) => {
   const token = String(req.cookies?.[REFRESH_COOKIE] || req.body?.refreshToken || '');
   if (!token) return res.status(401).json({ error: 'Refresh token required', code: 'missing_refresh_token' });
   const result = await rotateRefreshToken(token, metaOf(req));

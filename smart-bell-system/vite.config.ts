@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss(),
     babel({ presets: [reactCompilerPreset()] })
   ],
+  build: {
+    sourcemap: false,
+  },
   server: {
     proxy: {
       '/api': {
