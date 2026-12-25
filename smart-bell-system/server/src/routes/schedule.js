@@ -3,6 +3,7 @@ import { sendApiError } from '../utils/httpError.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { getSchedule, updateDefault, putOverride, importSchedule, getTodayBells } from '../services/scheduleService.js';
 import { getBellStatus, BELL_TIMEZONE } from '../services/bellService.js';
+import { getDeviceStatus, eventKey } from '../services/deviceService.js';
 import { store } from '../services/store.js';
 import { posthog } from '../config/posthog.js';
 
@@ -42,10 +43,12 @@ scheduleRouter.post('/schedule/import', requireAuth, requireAdmin, async (req, r
 
 scheduleRouter.get('/today', requireAuth, async (req, res) => {
   try {
-    const bell = await getBellStatus(req.user.tenantId);
+    const [bell, device] = await Promise.all([getBellStatus(req.user.tenantId), getDeviceStatus(req.user.tenantId)]);
     if (bell.schedule) {
       const key = new Intl.DateTimeFormat('en-US', { timeZone: BELL_TIMEZONE, weekday: 'long' }).format(new Date()).toLowerCase();
-      const events = (bell.schedule.days[key] || []).filter((e) => e.enabled);
+      const events = device.masterEnabled
+        ? (bell.schedule.days[key] || []).filter((e) => e.enabled && !device.mutedEvents.includes(eventKey({ ...e, day: key })))
+        : [];
       return res.json([...new Set(events.map((e) => e.startTime))].sort());
     }
     const data = await getTodayBells(req.user.tenantId);
@@ -55,11 +58,13 @@ scheduleRouter.get('/today', requireAuth, async (req, res) => {
 
 scheduleRouter.get('/today/details', requireAuth, async (req, res) => {
   try {
-    const bell = await getBellStatus(req.user.tenantId);
+    const [bell, device] = await Promise.all([getBellStatus(req.user.tenantId), getDeviceStatus(req.user.tenantId)]);
     if (bell.schedule) {
       const key = new Intl.DateTimeFormat('en-US', { timeZone: BELL_TIMEZONE, weekday: 'long' }).format(new Date()).toLowerCase();
-      const events = (bell.schedule.days[key] || []).filter((e) => e.enabled);
-      return res.json({ dayOfWeek: key, times: [...new Set(events.map((e) => e.startTime))].sort(), events, checksum: bell.schedule.checksum, source: 'published', timezone: BELL_TIMEZONE });
+      const events = device.masterEnabled
+        ? (bell.schedule.days[key] || []).filter((e) => e.enabled && !device.mutedEvents.includes(eventKey({ ...e, day: key })))
+        : [];
+      return res.json({ dayOfWeek: key, times: [...new Set(events.map((e) => e.startTime))].sort(), events, checksum: bell.schedule.checksum, source: 'published', timezone: BELL_TIMEZONE, masterEnabled: device.masterEnabled });
     }
     res.json(await getTodayBells(req.user.tenantId));
   } catch (e) { return sendApiError(res, e); }
