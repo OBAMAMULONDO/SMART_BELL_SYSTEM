@@ -67,7 +67,7 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
   const renderNav = (onSelect?: () => void) => (
     <>
       <div className="sidebar-group-label" aria-hidden="true"><span>Manage</span></div>
-      <nav className="sidebar-nav" aria-label="Primary navigation">
+      <nav className="sidebar-nav" aria-label="Primary navigation" data-tour="nav-primary">
         {navItems.map(({ id, label, icon: Icon }, i) => {
           const active = activeId === id && i === navItems.findIndex((n) => n.id === activeId)
           return (
@@ -86,7 +86,7 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
         })}
       </nav>
       <div className="sidebar-group-label" aria-hidden="true"><span>System</span></div>
-      <nav className="sidebar-nav" aria-label="Secondary navigation">
+      <nav className="sidebar-nav" aria-label="Secondary navigation" data-tour="nav-secondary">
         {secondaryNav.map(({ id, label, icon: Icon }) => (
           <button
             key={label}
@@ -151,11 +151,11 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
           {renderNav()}
 
           <div className="sidebar-foot">
-            <button id="ask-help-btn" type="button" className="sidebar-link" title={!isExpanded ? 'Ask For Help' : undefined} onClick={onAskHelp}>
+            <button id="ask-help-btn" data-tour="ask-help" type="button" className="sidebar-link" title={!isExpanded ? 'Ask For Help' : undefined} onClick={onAskHelp}>
               <Sparkles className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Ask For Help</span>
             </button>
-            <button type="button" className="sidebar-link" title={!isExpanded ? 'Guided tour' : undefined} onClick={onTour}>
+            <button data-tour="btn-tour" type="button" className="sidebar-link" title={!isExpanded ? 'Guided tour' : undefined} onClick={onTour}>
               <HelpCircle className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Guided tour</span>
             </button>

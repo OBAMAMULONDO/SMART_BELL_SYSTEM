@@ -24,7 +24,7 @@ export function HelpDrawer({ messages, busy, onSend, onApprove, onMinimize, onCl
   const submit = () => { if (!prompt.trim() || busy) return; onSend(prompt.trim()); setPrompt('') }
 
   return (
-    <aside className="drawer" ref={ref} role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <aside className="drawer" ref={ref} role="dialog" aria-modal="true" aria-labelledby="help-title" data-tour="help-drawer">
       <div className="drawer-head">
         <div className="row" style={{ gap: 8 }}>
           <div><h3 id="help-title">Ask For Help - Smart Bell AI</h3><p style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>Scoped timetable assistant</p></div>
@@ -63,7 +63,7 @@ export function HelpDrawer({ messages, busy, onSend, onApprove, onMinimize, onCl
       <div className="drawer-foot">
         <div className="row" style={{ gap: 8 }}>
           <label className="sr-only" htmlFor="help-prompt">Ask the assistant</label>
-          <input id="help-prompt" className="input" style={{ flex: 1 }} placeholder="Ask AI to edit timetable, add overrides..." value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
+          <input id="help-prompt" data-tour="help-prompt" className="input" style={{ flex: 1 }} placeholder="Ask AI to edit timetable, add overrides..." value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
           <button type="button" className="btn btn-primary" disabled={busy || !prompt.trim()} onClick={submit} aria-label="Send message"><Send size={16} aria-hidden="true" /></button>
         </div>
       </div>

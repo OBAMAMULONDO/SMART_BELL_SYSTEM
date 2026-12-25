@@ -15,6 +15,7 @@ import { schedulingRouter } from './routes/scheduling.js';
 import { versioningRouter } from './routes/versioning.js';
 import { reportsRouter } from './routes/reports.js';
 import { deviceRouter, esp32Router } from './routes/deviceRoutes.js';
+import { onboardingRouter } from './routes/onboarding.js';
 import { requireCsrf } from './middleware/auth.js';
 import { applySecurity, blockSensitiveStatic, errorHandler, notFoundHandler, readLimiter, writeLimiter } from './middleware/security.js';
 import { sanitizeRequest } from './middleware/sanitize.js';
@@ -70,6 +71,7 @@ export async function createApp() {
   app.use('/api', reportsRouter);
   app.use('/api', timetableRouter);
   app.use('/api/device', deviceRouter);
+  app.use('/api', onboardingRouter);
   app.use('/api', notFoundHandler);
   app.use(notFoundHandler);
 

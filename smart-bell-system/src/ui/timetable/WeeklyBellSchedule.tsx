@@ -147,8 +147,8 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
         </div>
         <div className="page-header-actions">
           {selected?.isActiveBell
-            ? <span className="status-pill"><CheckCircle2 size={14} aria-hidden="true" /> Active on bell</span>
-            : <button type="button" className="btn btn-primary" disabled={busy || !selected} onClick={() => selected && void selectAndActivate(String(selected._id))}><BellRing size={15} aria-hidden="true" /> Activate on bell</button>}
+            ? <span className="status-pill" data-tour="active-on-bell"><CheckCircle2 size={14} aria-hidden="true" /> Active on bell</span>
+            : <button data-tour="activate-on-bell" type="button" className="btn btn-primary" disabled={busy || !selected} onClick={() => selected && void selectAndActivate(String(selected._id))}><BellRing size={15} aria-hidden="true" /> Activate on bell</button>}
           <button type="button" className="btn" onClick={onGoBuilder}><CalendarDays size={15} aria-hidden="true" /> Open Builder</button>
         </div>
       </div>
@@ -163,7 +163,7 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
         <div className="toolbar-group">
           <label className="row" style={{ gap: 8, fontSize: '0.875rem' }}>
             <span style={{ fontWeight: 600 }}>Select &amp; activate timetable</span>
-            <select className="input" aria-label="Select and activate verified timetable" disabled={busy} value={selected?.isActiveBell ? String(selected._id) : selectedId} onChange={(e) => void selectAndActivate(e.target.value)}>
+            <select data-tour="schedule-select" className="input" aria-label="Select and activate verified timetable" disabled={busy} value={selected?.isActiveBell ? String(selected._id) : selectedId} onChange={(e) => void selectAndActivate(e.target.value)}>
               {data.timetables.map((t) => (
                 <option key={t._id} value={t._id}>
                   {t.name} · v{t.publishedVersion}{t.createdAt ? ` · created ${new Date(t.createdAt).toLocaleDateString()}` : ''}{t.isActiveBell ? ' · Active on bell' : ''}
@@ -189,7 +189,7 @@ export function WeeklyBellSchedule({ todayDay, onGoBuilder, refreshKey = 0 }: Pr
         </div>
       )}
 
-      <section id="schedule-grid" className="section animate-in">
+      <section id="schedule-grid" data-tour="schedule-grid" className="section animate-in">
         <div className="day-tabs" role="tablist" aria-label="Choose day">
           {DAYS.map((d, i) => <button key={d} type="button" role="tab" className="day-tab" aria-selected={activeDayTab === i + 1} onClick={() => setDayTab(i + 1)}>{d}{i + 1 === todayDay ? ' · Today' : ''}</button>)}
         </div>

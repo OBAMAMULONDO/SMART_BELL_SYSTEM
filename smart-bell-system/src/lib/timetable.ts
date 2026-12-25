@@ -1,4 +1,4 @@
-export type TimetableMode = 'regular' | 'exam' | 'half-day' | 'holiday'
+export type TimetableMode = 'regular' | 'exam' | 'half-day' | 'holiday' | 'no-mode'
 export type TimetableStatus = 'draft' | 'published'
 
 export interface TimetableDay { id: string; dayOfWeek: number; label: string; enabled: boolean }
@@ -50,6 +50,7 @@ export interface PreviewResult {
 
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 export const MODE_LABELS: Record<TimetableMode, string> = {
+  'no-mode': 'No Mode Selected',
   regular: 'Regular Schedule',
   exam: 'Exam Mode',
   'half-day': 'Half-Day',
