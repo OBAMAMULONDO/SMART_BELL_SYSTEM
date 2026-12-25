@@ -1,5 +1,5 @@
 import { Activity, Clock, Radio, ShieldCheck } from 'lucide-react'
-import { minutesUntil } from '../hooks/useRwandaClock'
+import { minutesUntil } from '../../hooks/useRwandaClock'
 
 interface Props {
   status: Record<string, unknown> | null
@@ -29,7 +29,6 @@ export function StatusPage({ status, clock }: Props) {
         <dl className="meta-list">
           <div className="meta-item"><dt><Activity size={13} aria-hidden="true" /> Controller ID</dt><dd>{String(status?.controllerId || 'unknown')}</dd></div>
           <div className="meta-item"><dt>Firmware</dt><dd>{String(status?.firmwareVersion || '-')}</dd></div>
-          <div className="meta-item"><dt>Database mode</dt><dd>{String(status?.dbMode || '-')}</dd></div>
           <div className="meta-item"><dt><ShieldCheck size={13} aria-hidden="true" /> RTC sync</dt><dd>{String(status?.rtcSync ?? 'unknown')}</dd></div>
           <div className="meta-item"><dt>Master power</dt><dd>{String(status?.masterEnabled ?? 'unknown')}</dd></div>
           <div className="meta-item"><dt><Clock size={13} aria-hidden="true" /> Rwanda clock</dt><dd className="tabular">{clock.time} · {clock.date}</dd></div>

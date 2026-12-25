@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { Bell, Compass, LayoutDashboard, LogIn, Plug, Activity } from 'lucide-react'
+import { Bell, CalendarClock, Compass, LayoutDashboard, LogIn, Plug, Activity } from 'lucide-react'
 
-export type Route = 'dashboard' | 'status' | 'settings' | 'login' | '404'
+export type Route = 'demo' | 'dashboard' | 'builder' | 'status' | 'settings' | 'login' | '404'
 
 interface Props {
   route: Route
@@ -11,6 +11,7 @@ interface Props {
 }
 
 const NAV: { route: Route; label: string; icon: typeof Bell }[] = [
+  { route: 'builder', label: 'Timetable Builder', icon: CalendarClock },
   { route: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { route: 'status', label: 'Device status', icon: Activity },
   { route: 'settings', label: 'Settings', icon: Plug },
