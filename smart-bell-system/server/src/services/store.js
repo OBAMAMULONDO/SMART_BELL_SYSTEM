@@ -379,14 +379,20 @@ export const store = {
     const empty = {
       tenantId,
       active: { timetableId: null, versionId: null, version: null, name: '', checksum: '', activatedAt: null, activatedBy: null },
-      device: { deviceId: 'SIM-ESP32-01', firmwareVersion: '0.1.0-dev', lastSyncChecksum: '', lastSyncVersion: null, lastSyncAt: null, pendingChecksum: '', pendingVersion: null, status: 'synced', rtcSync: true, retryCount: 0, lastError: '' },
+      device: { deviceId: 'SIM-ESP32-01', firmwareVersion: '0.1.0-dev', lastSyncChecksum: '', lastSyncVersion: null, lastSyncAt: null, pendingChecksum: '', pendingVersion: null, status: 'synced', rtcSync: true, retryCount: 0, lastError: '', deviceKey: '', endpointUrl: '', endpointEnabled: false, lastPollAt: null, lastPushAt: null, lastPushStatus: '', relayState: 'unknown', wifi: 'unknown' },
+      masterEnabled: true,
+      rules: { mutedEvents: [] },
+      command: { id: '', action: 'none', durationMs: 0, issuedAt: null, issuedBy: '', expiresAt: null, status: 'none', ackAt: null, lastError: '' },
     };
-    if (dbMode === 'mongo') {
-      const doc = await BellState.findOne({ tenantId }).lean();
-      return doc ? { ...empty, ...doc, active: { ...empty.active, ...doc.active }, device: { ...empty.device, ...doc.device } } : empty;
-    }
-    const doc = mem.bellStates.find((b) => b.tenantId === tenantId);
-    return doc ? { ...empty, ...doc, active: { ...empty.active, ...doc.active }, device: { ...empty.device, ...doc.device } } : empty;
+    const merge = (doc) => doc ? {
+      ...empty, ...doc,
+      active: { ...empty.active, ...doc.active },
+      device: { ...empty.device, ...doc.device },
+      rules: { ...empty.rules, ...doc.rules },
+      command: { ...empty.command, ...doc.command },
+    } : empty;
+    if (dbMode === 'mongo') return merge(await BellState.findOne({ tenantId }).lean());
+    return merge(mem.bellStates.find((b) => b.tenantId === tenantId));
   },
   async saveBellState(tenantId, patch) {
     const current = await this.getBellState(tenantId);
@@ -395,11 +401,22 @@ export const store = {
       tenantId,
       active: { ...current.active, ...(patch.active || {}) },
       device: { ...current.device, ...(patch.device || {}) },
+      rules: { ...current.rules, ...(patch.rules || {}) },
+      command: { ...current.command, ...(patch.command || {}) },
+      masterEnabled: patch.masterEnabled === undefined ? current.masterEnabled : !!patch.masterEnabled,
       updatedAt: new Date().toISOString(),
     };
     if (dbMode === 'mongo') return BellState.findOneAndUpdate({ tenantId }, { $set: value }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
     upsert(mem.bellStates, (b) => b.tenantId === tenantId, value);
     return value;
+  },
+  async findTenantByDeviceKey(deviceKey) {
+    if (!deviceKey) return null;
+    if (dbMode === 'mongo') {
+      const doc = await BellState.findOne({ 'device.deviceKey': deviceKey }).lean();
+      return doc?.tenantId || null;
+    }
+    return mem.bellStates.find((b) => b.device?.deviceKey === deviceKey)?.tenantId || null;
   },
   async recordAudit(entry) {
     const value = { actor: 'system', actorId: '', entityType: '', entityId: '', before: null, after: null, detail: {}, ...entry, createdAt: new Date().toISOString() };
