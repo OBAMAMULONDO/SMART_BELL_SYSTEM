@@ -280,6 +280,68 @@ export const api = {
     request<{ bell: BellStatus }>('/api/bell/sync', { method: 'POST', body: JSON.stringify(body) }),
   getAuditEvents: (limit = 100) =>
     request<{ events: AuditEvent[] }>(`/api/audit?limit=${limit}`),
+  getReportModel: (params: Record<string, string | number | boolean | undefined>) => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
+    return request<{ model: ReportModel }>(`/api/reports/model?${q.toString()}`)
+  },
+  fetchReportHtml: async (params: Record<string, string | number | boolean | undefined>): Promise<string> => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries({ ...params, format: 'html' })) if (v !== undefined && v !== '') q.set(k, String(v))
+    const headers = new Headers()
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    const res = await fetch(`/api/reports/export?${q.toString()}`, { credentials: 'include', headers })
+    if (res.status === 401) {
+      const refreshed = await refreshSession()
+      if (refreshed) return api.fetchReportHtml(params)
+      throw new Error('Session expired. Please sign in again.')
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({} as { error?: string }))
+      throw new Error(data.error || `Preview failed (${res.status})`)
+    }
+    return res.text()
+  },
+  downloadReport: async (params: Record<string, string | number | boolean | undefined>, filename: string): Promise<void> => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
+    const headers = new Headers()
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    const res = await fetch(`/api/reports/export?${q.toString()}`, { credentials: 'include', headers })
+    if (res.status === 401) {
+      const refreshed = await refreshSession()
+      if (refreshed) return api.downloadReport(params, filename)
+      throw new Error('Session expired. Please sign in again.')
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({} as { error?: string }))
+      throw new Error(data.error || `Export failed (${res.status})`)
+    }
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  },
+}
+
+export interface ReportModel {
+  title: string
+  entityLabel: string
+  type: string
+  meta: { footer: string; generatedDate: string; name: string; version: number | null; source: string; academicPeriod: string }
+  options: Record<string, unknown>
+  classTables: unknown[]
+  teacherTables: unknown[]
+  roomTables: unknown[]
+  subjectRows: unknown[]
+  workloadRows: unknown[]
+  activityRows: unknown[]
+  unscheduled: unknown[]
 }
 
 export interface VersionRecord {
