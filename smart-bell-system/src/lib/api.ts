@@ -282,6 +282,17 @@ export const api = {
     request<{ bell: BellStatus }>('/api/bell/activate', { method: 'POST', body: JSON.stringify({ timetableId, version }) }),
   syncBellDevice: (body: Record<string, unknown>) =>
     request<{ bell: BellStatus }>('/api/bell/sync', { method: 'POST', body: JSON.stringify(body) }),
+  getDeviceStatus: () => request<DeviceStatus>('/api/device/status'),
+  saveDeviceEndpoint: (endpointUrl: string, endpointEnabled: boolean) =>
+    request<{ device: DeviceStatus }>('/api/device/endpoint', { method: 'PUT', body: JSON.stringify({ endpointUrl, endpointEnabled }) }),
+  testDeviceEndpoint: () =>
+    request<{ push: { ok: boolean; status?: number; error?: string; reason?: string; latencyMs?: number }; device: DeviceStatus }>('/api/device/test', { method: 'POST', body: JSON.stringify({}) }),
+  sendDeviceCommand: (action: 'ring' | 'on' | 'off' | 'stop', durationMs?: number) =>
+    request<{ command: DeviceCommand; push: { ok: boolean; reason?: string; error?: string }; device: DeviceStatus }>('/api/device/command', { method: 'POST', body: JSON.stringify({ action, durationMs }) }),
+  setMasterEnabled: (enabled: boolean) =>
+    request<{ device: DeviceStatus }>('/api/device/master', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  setBellEventMuted: (key: string, muted: boolean) =>
+    request<{ device: DeviceStatus }>('/api/device/rules/event', { method: 'PUT', body: JSON.stringify({ key, muted }) }),
   getAuditEvents: (limit = 100) =>
     request<{ events: AuditEvent[] }>(`/api/audit?limit=${limit}`),
   getReportModel: (params: Record<string, string | number | boolean | undefined>) => {
@@ -401,6 +412,48 @@ export interface WeeklyBellScheduleResponse {
   version: WeeklyBellVersion | null
   bell: BellStatus
   timezone: string
+}
+
+export interface DeviceCommand {
+  id: string
+  action: 'none' | 'ring' | 'on' | 'off' | 'stop'
+  durationMs: number
+  issuedAt: string | null
+  issuedBy: string
+  expiresAt: string | null
+  status: 'none' | 'pending' | 'dispatched' | 'delivered' | 'failed' | 'expired'
+  ackAt: string | null
+  lastError: string
+}
+
+export interface BellRuleEvent {
+  eventId: string
+  day: string
+  key: string
+  type: string
+  title: string
+  startTime: string
+  endTime: string
+  muted: boolean
+}
+
+export interface DeviceStatus {
+  timezone: string
+  deviceKey: string
+  endpointUrl: string
+  endpointEnabled: boolean
+  online: boolean
+  device: Record<string, unknown> & { deviceId: string; firmwareVersion: string; lastSyncAt: string | null; status: string; wifi: string; relayState: string; lastPollAt: string | null; lastPushAt: string | null; lastPushStatus: string }
+  active: Record<string, unknown> & { timetableId: string | null; name: string; version: number | null; checksum: string }
+  schedule: { checksum: string; days: Record<string, unknown[]> } | null
+  synchronized: boolean
+  pending: boolean
+  masterEnabled: boolean
+  mutedEvents: string[]
+  command: DeviceCommand
+  events: BellRuleEvent[]
+  upcoming: BellRuleEvent[]
+  nextRing: BellRuleEvent | null
 }
 
 export interface AuditEvent {
