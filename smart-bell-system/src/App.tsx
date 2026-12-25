@@ -5,7 +5,7 @@ import { driver } from 'driver.js'
 import { useGSAP } from '@gsap/react'
 import { animateEntrance } from './design/motion'
 import 'driver.js/dist/driver.css'
-import { api, refreshSession, type AuthUser, type Draft } from './lib/api'
+import { api, refreshSession, type AuthUser, type DeviceStatus, type Draft } from './lib/api'
 import { useTheme } from './design/themes'
 import { useRwandaClock } from './hooks/useRwandaClock'
 import { WeeklyBellSchedule } from './ui/timetable/WeeklyBellSchedule'
@@ -31,6 +31,7 @@ function App() {
   const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname))
   const [auth, setAuth] = useState<AuthUser | null | undefined>(undefined)
   const [status, setStatus] = useState<Record<string, unknown> | null>(null)
+  const [deviceStatus, setDeviceStatus] = useState<DeviceStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [weeklyRefreshKey, setWeeklyRefreshKey] = useState(0)
@@ -73,8 +74,12 @@ function App() {
     setLoading(true)
     setError(null)
     try {
-      const st = await api.getStatus().catch(() => null)
+      const [st, dev] = await Promise.all([
+        api.getStatus().catch(() => null),
+        api.getDeviceStatus().catch(() => null),
+      ])
       setStatus(st)
+      setDeviceStatus(dev)
       api.getIntegration(provider).then(setIntegration).catch(() => {})
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not load schedule'
@@ -195,7 +200,9 @@ function App() {
         {auth && !loading && !error && effectiveRoute === 'settings' && (
           <SettingsPage provider={provider} onProvider={(p) => { setProvider(p); api.getIntegration(p).then(setIntegration).catch(() => {}) }} apiKey={apiKey} onApiKey={setApiKey} integration={integration} saving={savingKey} onSave={saveIntegration} />
         )}
-        {auth && !loading && !error && effectiveRoute === 'status' && <StatusPage status={status} clock={clock} />}
+        {auth && !loading && !error && effectiveRoute === 'status' && (
+          <StatusPage status={status} deviceStatus={deviceStatus} clock={clock} onDeviceStatusChange={setDeviceStatus} onGoSchedule={() => navigate('dashboard')} />
+        )}
         {auth && !loading && !error && effectiveRoute === 'dashboard' && (
           <WeeklyBellSchedule todayDay={todayDay} onGoBuilder={() => navigate('builder')} refreshKey={weeklyRefreshKey} />
         )}
