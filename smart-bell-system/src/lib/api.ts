@@ -228,6 +228,8 @@ export const api = {
     }),
   getTimetableCatalog: () =>
     request<{ timetables: Record<string, unknown>[]; versions: VersionRecord[]; bell: BellStatus }>('/api/timetables/catalog'),
+  getWeeklyBellSchedule: (timetableId?: string) =>
+    request<WeeklyBellScheduleResponse>(`/api/timetables/weekly${timetableId ? `?timetableId=${encodeURIComponent(timetableId)}` : ''}`),
   createTimetableVersioned: (body: Record<string, unknown>) =>
     request<{ timetable: Record<string, unknown>; workspace: Workspace; conflicts: SConflict[] }>('/api/timetables/versions', {
       method: 'POST', body: JSON.stringify(body),
@@ -364,6 +366,40 @@ export interface BellStatus {
   synchronized: boolean
   pending: boolean
   upcoming: { eventId: string; type: string; title: string; startTime: string; day: string; minutesUntil: number }[]
+  timezone: string
+}
+
+export interface WeeklyBellOption {
+  _id: string
+  name: string
+  createdAt: string | null
+  publishedAt: string | null
+  publishedVersion: number
+  checksum: string
+  status: string
+  academicPeriod: string
+  mode: string
+  isActiveBell: boolean
+}
+
+export interface WeeklyBellVersion {
+  _id: string
+  timetableId: string
+  version: number
+  name: string
+  checksum: string
+  publishedAt: string
+  publishedBy: string
+  bellEvents: { days: Record<string, unknown[]> } | null
+  snapshot: Record<string, unknown> | null
+}
+
+export interface WeeklyBellScheduleResponse {
+  verifiedOnly: boolean
+  timetables: WeeklyBellOption[]
+  selected: WeeklyBellOption | null
+  version: WeeklyBellVersion | null
+  bell: BellStatus
   timezone: string
 }
 
