@@ -87,12 +87,17 @@ versioningRouter.post('/timetables/versions/:id/publish', async (req, res) => {
   res.status(result.status || 200).json(result);
 });
 
-for (const action of ['duplicate', 'rename', 'archive']) {
+for (const action of ['duplicate', 'rename', 'archive', 'delete']) {
   versioningRouter.post(`/timetables/versions/:id/${action}`, async (req, res) => {
     const result = await manageTimetable(req.user.tenantId, req.params.id, action, req.body || {}, actor(req));
     res.status(result.status || 200).json(result);
   });
 }
+
+versioningRouter.delete('/timetables/versions/:id', async (req, res) => {
+  const result = await manageTimetable(req.user.tenantId, req.params.id, 'delete', req.body || {}, actor(req));
+  res.status(result.status || 200).json(result);
+});
 
 versioningRouter.post('/timetables/versions/:id/calculate', async (req, res) => {
   const current = await store.getTimetable(req.user.tenantId, req.params.id);

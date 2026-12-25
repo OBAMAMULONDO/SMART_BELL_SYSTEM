@@ -242,7 +242,9 @@ export const api = {
     request<{ version: VersionRecord; timetable: Record<string, unknown>; checksum: string; conflicts: SConflict[] }>(`/api/timetables/versions/${id}/publish`, {
       method: 'POST', body: JSON.stringify({ expectedVersion }),
     }),
-  timetableAction: (id: string, action: 'duplicate' | 'rename' | 'archive', body: Record<string, unknown>) =>
+  deleteTimetableVersioned: (id: string) =>
+    request<{ ok: boolean; versionsDeleted: number; wasActiveBell: boolean }>(`/api/timetables/versions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  timetableAction: (id: string, action: 'duplicate' | 'rename' | 'archive' | 'delete', body: Record<string, unknown>) =>
     request<{ timetable: Record<string, unknown> }>(`/api/timetables/versions/${id}/${action}`, {
       method: 'POST', body: JSON.stringify(body),
     }),
