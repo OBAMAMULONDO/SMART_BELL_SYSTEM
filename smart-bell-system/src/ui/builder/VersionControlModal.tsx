@@ -21,6 +21,7 @@ interface CatalogTimetable {
   publishedVersion: number | null
   publishedAt: string | null
   archived: boolean
+  createdAt: string | null
   updatedAt: string
 }
 
@@ -126,7 +127,7 @@ export function VersionControlModal({ currentTimetableId, onClose, onOpenTimetab
                   <div key={t._id} className={`sched-place-item ${t._id === currentTimetableId ? 'is-selected' : ''}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                     <div style={{ flex: 1, minWidth: 180 }}>
                       <strong>{t.name}</strong>{t.archived && ' · Archived'}
-                      <div className="builder-meta">{t.status} · draft v{t.version} · published {t.publishedVersion ? `v${t.publishedVersion}` : 'none'} · {t.academicPeriod || 'No academic period'}</div>
+                      <div className="builder-meta">{t.status} · draft v{t.version} · published {t.publishedVersion ? `v${t.publishedVersion}` : 'none'} · created {t.createdAt ? new Date(t.createdAt).toLocaleDateString() : 'unknown'} · {t.academicPeriod || 'No academic period'}</div>
                     </div>
                     <button type="button" className="btn builder-small-btn" disabled={busy} onClick={() => onOpenTimetable(t._id)}>Open</button>
                     <button type="button" className="btn builder-small-btn" disabled={busy} onClick={() => rename(t)}>Rename</button>
