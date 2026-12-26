@@ -1,0 +1,232 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { store } from './store.js';
+import { BELL_TIMEZONE, getBellStatus } from './bellService.js';
+
+const DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const ONLINE_WINDOW_MS = 120000;
+const COMMANDS = new Set(['ring', 'on', 'off', 'stop']);
+
+export function eventKey(event) {
+  return `${event.day}|${event.startTime}|${event.type}|${event.title}`;
+}
+
+function isoOrNull(value) {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function timeWithin(value, windowMs, now = Date.now()) {
+  const t = isoOrNull(value);
+  return !!t && now - new Date(t).getTime() <= windowMs && now - new Date(t).getTime() >= -60000;
+}
+
+async function ensureDeviceKey(tenantId) {
+  const state = await store.getBellState(tenantId);
+  if (state.device.deviceKey) return state;
+  const deviceKey = randomBytes(24).toString('hex');
+  return store.saveBellState(tenantId, { device: { deviceKey } });
+}
+
+export async function pushToEndpoint(state, payload) {
+  const url = String(state.device.endpointUrl || '').trim();
+  if (!state.device.endpointEnabled || !url) return { sent: false, reason: 'no_endpoint', ok: false };
+  const started = Date.now();
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-device-key': String(state.device.deviceKey || '') },
+      body: JSON.stringify({ ...payload, tenantId: state.tenantId, deviceId: state.device.deviceId, timezone: BELL_TIMEZONE }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const result = { sent: true, ok: res.ok, status: res.status, latencyMs: Date.now() - started };
+    await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: result.ok ? 'ok' : `http_${res.status}` } });
+    return result;
+  } catch (error) {
+    const result = { sent: true, ok: false, error: error instanceof Error ? error.message : String(error), latencyMs: Date.now() - started };
+    await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: 'failed', lastError: result.error } });
+    return result;
+  }
+}
+
+export async function getDeviceStatus(tenantId, now = new Date()) {
+  const state = await ensureDeviceKey(tenantId);
+  const bell = await getBellStatus(tenantId, now);
+  const mutedEvents = Array.isArray(state.rules?.mutedEvents) ? state.rules.mutedEvents : [];
+  const events = Object.entries(bell.schedule?.days || {}).flatMap(([day, list]) =>
+    (Array.isArray(list) ? list : []).map((event) => ({ ...event, day, key: eventKey({ ...event, day }), muted: mutedEvents.includes(eventKey({ ...event, day })) })),
+  ).sort((a, b) => DAY_KEYS.indexOf(a.day) - DAY_KEYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
+  const upcoming = (bell.upcoming || []).map((event) => ({ ...event, key: eventKey(event), muted: mutedEvents.includes(eventKey(event)) }));
+  const nextRing = state.masterEnabled
+    ? upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start')) || null
+    : null;
+  const online = timeWithin(state.device.lastPollAt, ONLINE_WINDOW_MS) || (state.device.lastPushStatus === 'ok' && timeWithin(state.device.lastPushAt, ONLINE_WINDOW_MS));
+  return {
+    timezone: BELL_TIMEZONE,
+    deviceKey: state.device.deviceKey,
+    endpointUrl: state.device.endpointUrl || '',
+    endpointEnabled: !!state.device.endpointEnabled,
+    online,
+    device: bell.device,
+    active: bell.active,
+    schedule: bell.schedule,
+    synchronized: bell.synchronized,
+    pending: bell.pending,
+    masterEnabled: state.masterEnabled !== false,
+    mutedEvents,
+    command: state.command,
+    events,
+    upcoming,
+    nextRing,
+  };
+}
+
+export async function saveDeviceEndpoint(tenantId, body, actor) {
+  const rawUrl = String(body?.endpointUrl || '').trim();
+  let endpointUrl = '';
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { status: 400, error: 'Endpoint must use http:// or https://' };
+      endpointUrl = parsed.toString();
+    } catch {
+      return { status: 400, error: 'Invalid endpoint URL' };
+    }
+  }
+  const state = await ensureDeviceKey(tenantId);
+  const endpointEnabled = body?.endpointEnabled === undefined ? !!endpointUrl : !!body.endpointEnabled && !!endpointUrl;
+  await store.saveBellState(tenantId, { device: { endpointUrl, endpointEnabled } });
+  await store.recordAudit({ tenantId, actor, action: 'device_endpoint_saved', entityType: 'device', entityId: state.device.deviceId, after: { endpointUrl, endpointEnabled } });
+  return { status: 200, device: await getDeviceStatus(tenantId) };
+}
+
+export async function testDeviceEndpoint(tenantId, actor) {
+  const state = await ensureDeviceKey(tenantId);
+  const push = await pushToEndpoint(state, { type: 'ping', sentAt: new Date().toISOString() });
+  await store.recordAudit({ tenantId, actor, action: 'device_endpoint_tested', entityType: 'device', entityId: state.device.deviceId, detail: { ok: push.ok, reason: push.reason || push.error || '' } });
+  return { status: push.ok ? 200 : 502, push, device: await getDeviceStatus(tenantId) };
+}
+
+export async function issueDeviceCommand(tenantId, body, actor) {
+  const action = String(body?.action || 'ring');
+  if (!COMMANDS.has(action)) return { status: 400, error: 'Invalid command action' };
+  const state = await ensureDeviceKey(tenantId);
+  const now = Date.now();
+  const durationMs = action === 'ring'
+    ? Math.min(60000, Math.max(500, Number(body?.durationMs) || 3000))
+    : 0;
+  const command = {
+    id: `cmd-${randomUUID().slice(0, 8)}`,
+    action,
+    durationMs,
+    issuedAt: new Date(now).toISOString(),
+    issuedBy: actor,
+    expiresAt: new Date(now + 60000).toISOString(),
+    status: 'pending',
+    ackAt: null,
+    lastError: '',
+  };
+  await store.saveBellState(tenantId, { command });
+  const push = await pushToEndpoint(await store.getBellState(tenantId), {
+    type: 'command',
+    command,
+    activeChecksum: state.active.checksum || '',
+    masterEnabled: state.masterEnabled !== false,
+    mutedEvents: state.rules?.mutedEvents || [],
+  });
+  let finalStatus = 'pending';
+  if (push.sent) finalStatus = push.ok ? 'dispatched' : 'failed';
+  const saved = await store.saveBellState(tenantId, { command: { ...command, status: finalStatus, lastError: push.ok ? '' : (push.error || push.reason || '') } });
+  await store.recordAudit({ tenantId, actor, action: 'device_command_issued', entityType: 'device', entityId: state.device.deviceId, after: { commandId: command.id, action, status: finalStatus }, detail: { push: push.ok ? 'sent' : (push.reason || push.error || 'failed') } });
+  return { status: 200, command: saved.command, push, device: await getDeviceStatus(tenantId) };
+}
+
+export async function devicePoll(tenantId, body = {}) {
+  const state = await ensureDeviceKey(tenantId);
+  const now = Date.now();
+  const patch = { device: { lastPollAt: new Date(now).toISOString() } };
+  if (body?.wifi) patch.device.wifi = String(body.wifi).slice(0, 100);
+  if (body?.firmwareVersion) patch.device.firmwareVersion = String(body.firmwareVersion).slice(0, 60);
+  if (['on', 'off', 'unknown'].includes(body?.relayState)) patch.device.relayState = body.relayState;
+  if (body?.rtcSync !== undefined) patch.device.rtcSync = !!body.rtcSync;
+  let command = state.command || null;
+  if (command && command.status !== 'none') {
+    if (command.expiresAt && new Date(command.expiresAt).getTime() < now && ['pending', 'dispatched'].includes(command.status)) {
+      patch.command = { status: 'expired' };
+      command = { ...command, status: 'expired' };
+    } else if (['pending', 'dispatched'].includes(command.status)) {
+      patch.command = { status: 'dispatched' };
+      command = { ...command, status: 'dispatched' };
+    }
+  }
+  const saved = await store.saveBellState(tenantId, patch);
+  const bell = await getBellStatus(tenantId);
+  const dayIndex = new Intl.DateTimeFormat('en-US', { timeZone: BELL_TIMEZONE, weekday: 'long' }).format(new Date(now)).toLowerCase();
+  const day = DAY_KEYS.indexOf(dayIndex);
+  const todayEvents = (bell.schedule?.days?.[dayIndex] || []).map((event) => ({ ...event, day: dayIndex, key: eventKey({ ...event, day: dayIndex }), muted: (saved.rules?.mutedEvents || []).includes(eventKey({ ...event, day: dayIndex })) }));
+  return {
+    ok: true,
+    serverTime: new Date(now).toISOString(),
+    timezone: BELL_TIMEZONE,
+    dayOfWeek: day + 1,
+    device: saved.device,
+    active: saved.active,
+    masterEnabled: saved.masterEnabled !== false,
+    mutedEvents: saved.rules?.mutedEvents || [],
+    command: command && command.status !== 'none' ? command : null,
+    todayEvents,
+    scheduleChecksum: bell.schedule?.checksum || '',
+  };
+}
+
+export async function deviceAck(tenantId, body = {}, actor = 'esp32') {
+  const state = await store.getBellState(tenantId);
+  const patch = { device: { lastPollAt: new Date().toISOString() } };
+  if (body?.checksum && body.checksum === state.active.checksum && body.ok !== false) {
+    patch.device.lastSyncChecksum = body.checksum;
+    patch.device.lastSyncVersion = state.active.version;
+    patch.device.lastSyncAt = new Date().toISOString();
+    patch.device.pendingChecksum = '';
+    patch.device.pendingVersion = null;
+    patch.device.status = 'synced';
+    patch.device.retryCount = 0;
+    patch.device.lastError = '';
+  }
+  if (body?.commandId && state.command?.id === body.commandId) {
+    patch.command = { status: body.ok === false ? 'failed' : 'delivered', ackAt: new Date().toISOString(), lastError: body.ok === false ? String(body.error || 'Device command failed').slice(0, 200) : '' };
+  }
+  await store.saveBellState(tenantId, patch);
+  await store.recordAudit({ tenantId, actor, action: 'device_command_ack', entityType: 'device', entityId: state.device.deviceId, detail: { commandId: body?.commandId || '', ok: body?.ok !== false } });
+  return { ok: true, device: await getDeviceStatus(tenantId) };
+}
+
+export async function deviceHeartbeat(tenantId, body = {}) {
+  const state = await ensureDeviceKey(tenantId);
+  const patch = { device: { lastPollAt: new Date().toISOString() } };
+  if (body?.wifi) patch.device.wifi = String(body.wifi).slice(0, 100);
+  if (body?.firmwareVersion) patch.device.firmwareVersion = String(body.firmwareVersion).slice(0, 60);
+  if (['on', 'off', 'unknown'].includes(body?.relayState)) patch.device.relayState = body.relayState;
+  if (body?.rtcSync !== undefined) patch.device.rtcSync = !!body.rtcSync;
+  await store.saveBellState(tenantId, patch);
+  return { ok: true, serverTime: new Date().toISOString(), online: true, device: (await store.getBellState(tenantId)).device };
+}
+
+export async function setMasterEnabled(tenantId, body, actor) {
+  const enabled = body?.enabled === undefined ? true : !!body.enabled;
+  const state = await ensureDeviceKey(tenantId);
+  await store.saveBellState(tenantId, { masterEnabled: enabled });
+  await store.recordAudit({ tenantId, actor, action: 'device_master_changed', entityType: 'device', entityId: state.device.deviceId, after: { enabled } });
+  return { status: 200, device: await getDeviceStatus(tenantId) };
+}
+
+export async function setMutedEvent(tenantId, body, actor) {
+  const key = String(body?.key || '').trim();
+  if (!key) return { status: 400, error: 'Event key is required' };
+  const muted = !!body?.muted;
+  const state = await ensureDeviceKey(tenantId);
+  const current = Array.isArray(state.rules?.mutedEvents) ? state.rules.mutedEvents : [];
+  const next = muted ? [...new Set([...current, key])] : current.filter((k) => k !== key);
+  await store.saveBellState(tenantId, { rules: { mutedEvents: next } });
+  await store.recordAudit({ tenantId, actor, action: muted ? 'bell_event_muted' : 'bell_event_unmuted', entityType: 'device', entityId: state.device.deviceId, after: { key, muted } });
+  return { status: 200, device: await getDeviceStatus(tenantId) };
+}
