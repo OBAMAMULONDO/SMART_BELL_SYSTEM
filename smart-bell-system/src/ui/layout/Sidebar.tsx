@@ -70,15 +70,16 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
       <nav className="sidebar-nav" aria-label="Primary navigation" data-tour="nav-primary">
         {navItems.map(({ id, label, icon: Icon }, i) => {
           const active = activeId === id && i === navItems.findIndex((n) => n.id === activeId)
-          return (
-            <button
-              key={`${id}-${label}`}
-              type="button"
-              className={`sidebar-link ${active ? 'is-active' : ''}`}
-              aria-current={active ? 'page' : undefined}
-              title={!isExpanded ? label : undefined}
-              onClick={() => { go(id); onSelect?.() }}
-            >
+              return (
+                <button
+                  key={`${id}-${label}`}
+                  type="button"
+                  data-tour={`nav-${id}-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+                  className={`sidebar-link ${active ? 'is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  title={!isExpanded ? label : undefined}
+                  onClick={() => { go(id); onSelect?.() }}
+                >
               <Icon className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>{label}</span>
             </button>
@@ -91,6 +92,7 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThem
           <button
             key={label}
             type="button"
+            data-tour={`nav-${id}-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
             className={`sidebar-link ${activeId === id ? 'is-active' : ''}`}
             aria-current={activeId === id ? 'page' : undefined}
             title={!isExpanded ? label : undefined}

@@ -31,7 +31,7 @@ export function ActivityPanel({ ws, progress, readOnly, selectedActivityId, onSe
           <div className="eyebrow">Activities</div>
           <h2>Activities</h2>
         </div>
-        {!readOnly && <button type="button" className="btn-icon" title="Add activity" aria-label="Add activity" onClick={onAdd}><Plus size={16} aria-hidden="true" /></button>}
+        {!readOnly && <button data-tour="add-activity" type="button" className="btn-icon" title="Add activity" aria-label="Add activity" onClick={onAdd}><Plus size={16} aria-hidden="true" /></button>}
       </div>
       <label className="sched-search">
         <Search size={14} aria-hidden="true" />

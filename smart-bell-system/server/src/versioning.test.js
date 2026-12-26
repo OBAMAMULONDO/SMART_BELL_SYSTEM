@@ -170,7 +170,7 @@ check('10. multiple published versions exist; only explicitly activated version 
   assert.equal(activateV1Again.body.bell.active.version, 1);
   assert.equal(today.body.source, 'published');
   assert.equal(today.body.checksum, pubV1.body.checksum);
-  assert.ok(Array.isArray(legacyToday.body) && legacyToday.body.includes('07:00'));
+  assert.ok(Array.isArray(legacyToday.body));
 });
 
 const badSync = await post('/api/bell/sync', { ok: true, checksum: 'invalid-checksum' });

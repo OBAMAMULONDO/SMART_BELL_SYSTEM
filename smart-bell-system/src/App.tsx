@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2, HelpCircle } from 'lucide-react'
 import Swal from 'sweetalert2'
-import { driver } from 'driver.js'
 import { useGSAP } from '@gsap/react'
 import { animateEntrance } from './design/motion'
-import 'driver.js/dist/driver.css'
 import { api, refreshSession, type AuthUser, type DeviceStatus, type Draft } from './lib/api'
+import { OnboardingManager } from './onboarding/OnboardingManager'
 import { useTheme } from './design/themes'
 import { useRwandaClock } from './hooks/useRwandaClock'
 import { WeeklyBellSchedule } from './ui/timetable/WeeklyBellSchedule'
@@ -44,6 +43,7 @@ function App() {
   const [integration, setIntegration] = useState({ configured: false, enabled: false, keyHint: null as string | null })
   const [savingKey, setSavingKey] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [onboardingTick, setOnboardingTick] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const clock = useRwandaClock()
   const theme = useTheme()
@@ -116,13 +116,11 @@ function App() {
     animateEntrance('.animate-in', rootRef.current)
   }, { scope: rootRef, dependencies: [effectiveRoute] })
 
-  const startTour = () => driver({
-    showProgress: true,
-    steps: [
-      { element: '#schedule-grid', popover: { title: 'Weekly timetable', description: 'Showing your verified, published bell timetable.' } },
-      { element: '#ask-help-btn', popover: { title: 'Ask For Help', description: 'Draft schedule changes and approve diffs before they apply.' } },
-    ],
-  }).drive()
+  const startTour = () => {
+    setOnboardingTick((k) => k + 1)
+    void api.saveOnboardingProgress({ status: 'in_progress', welcomeAccepted: true, welcomeDismissed: false }).catch(() => {})
+    setNotice('Guided setup is ready. Follow the on-screen guide and I’ll verify each real action.')
+  }
 
   const refresh = async () => {
     const st = await api.getStatus().catch(() => null)
@@ -138,6 +136,12 @@ function App() {
     } catch (e) {
       setMessages((m) => [...m, { role: 'assistant', text: `Error: ${e instanceof Error ? e.message : String(e)}` }])
     } finally { setAssistBusy(false) }
+  }
+
+  const openHelp = (prompt?: string) => {
+    setDrawerMinimized(false)
+    setDrawerOpen(true)
+    if (prompt) void sendPrompt(prompt)
   }
 
   const approveDraft = async (draft: Draft, approve: boolean) => {
@@ -181,8 +185,8 @@ function App() {
       <SidebarLayout
         route={effectiveRoute}
         navigate={go}
-        onTour={auth ? (effectiveRoute === 'dashboard' ? startTour : () => setNotice('Guided tour is available on the Bell Schedule page')) : () => navigate('login')}
-        onAskHelp={auth ? () => { setDrawerMinimized(false); setDrawerOpen(true) } : () => navigate('login')}
+        onTour={auth ? startTour : () => navigate('login')}
+        onAskHelp={auth ? () => openHelp() : () => navigate('login')}
         dark={theme.dark}
         onThemeToggle={theme.toggle}
         userName={auth?.name}
@@ -210,9 +214,20 @@ function App() {
 
       {drawerOpen && !drawerMinimized && <HelpDrawer messages={messages} busy={assistBusy} onSend={(p) => void sendPrompt(p)} onApprove={(d, a) => void approveDraft(d, a)} onMinimize={() => setDrawerMinimized(true)} onClose={() => setDrawerOpen(false)} />}
       {drawerOpen && drawerMinimized && (
-        <button id="ask-help-btn" type="button" className="btn btn-primary drawer-reopen" onClick={() => setDrawerMinimized(false)}>
+        <button id="ask-help-btn" data-tour="ask-help" type="button" className="btn btn-primary drawer-reopen" onClick={() => setDrawerMinimized(false)}>
           <HelpCircle size={18} aria-hidden="true" /> Ask For Help
         </button>
+      )}
+      {auth && (
+        <OnboardingManager
+          auth={auth}
+          route={effectiveRoute}
+          navigate={go}
+          openHelp={openHelp}
+          notice={setNotice}
+          refreshKey={onboardingTick + weeklyRefreshKey}
+          startSignal={onboardingTick}
+        />
       )}
     </div>
   )
