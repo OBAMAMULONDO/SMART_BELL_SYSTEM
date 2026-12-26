@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell, BellOff, MoreVertical, Pencil, RotateCcw } from 'lucide-react'
-import type { Schedule } from '../lib/api'
-import { DAYS, resolveDay } from '../lib/schedule'
+import type { Schedule } from '../../lib/api'
+import { DAYS, resolveDay } from '../../lib/schedule'
 
 interface Props {
   schedule: Schedule
