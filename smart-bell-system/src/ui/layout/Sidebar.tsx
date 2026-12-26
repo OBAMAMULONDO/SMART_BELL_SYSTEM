@@ -3,31 +3,38 @@ import {
   Activity,
   Bell,
   CalendarClock,
+  CalendarDays,
   FileSpreadsheet,
   HelpCircle,
   LayoutDashboard,
+  LogOut,
   Menu,
   PanelLeft,
   PanelLeftClose,
-  Plug,
   Sliders,
   Sparkles,
   X,
 } from 'lucide-react'
 import type { Route } from './AppShell'
+import { ThemeToggle } from './ThemeToggle'
 
 interface Props {
   route: Route
   navigate: (route: Route) => void
   onTour: () => void
   onAskHelp: () => void
+  dark: boolean
+  onThemeToggle: () => void
+  userName?: string
+  onSignOut?: () => void
   children: ReactNode
 }
 
 const navItems: { id: Route; label: string; icon: typeof Bell }[] = [
-  { id: 'dashboard', label: 'Timetable', icon: CalendarClock },
+  { id: 'builder', label: 'Timetable Builder', icon: CalendarDays },
+  { id: 'dashboard', label: 'Bell Schedule', icon: CalendarClock },
   { id: 'status', label: 'Bell Rules & Status', icon: Bell },
-  { id: 'settings', label: 'External Tools', icon: Plug },
+  { id: 'settings', label: 'External Tools', icon: Sparkles },
   { id: 'settings', label: 'Settings', icon: Sliders },
 ]
 
@@ -36,7 +43,7 @@ const secondaryNav: { id: Route; label: string; icon: typeof Bell }[] = [
   { id: 'status', label: 'Device status', icon: Activity },
 ]
 
-export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: Props) {
+export function SidebarLayout({ route, navigate, onTour, onAskHelp, dark, onThemeToggle, userName, onSignOut, children }: Props) {
   const [isPinned, setIsPinned] = useState(() => localStorage.getItem('sb_sidebar_pinned') === '1')
   const [isHovered, setIsHovered] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -60,18 +67,19 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: 
   const renderNav = (onSelect?: () => void) => (
     <>
       <div className="sidebar-group-label" aria-hidden="true"><span>Manage</span></div>
-      <nav className="sidebar-nav" aria-label="Primary navigation">
+      <nav className="sidebar-nav" aria-label="Primary navigation" data-tour="nav-primary">
         {navItems.map(({ id, label, icon: Icon }, i) => {
           const active = activeId === id && i === navItems.findIndex((n) => n.id === activeId)
-          return (
-            <button
-              key={`${id}-${label}`}
-              type="button"
-              className={`sidebar-link ${active ? 'is-active' : ''}`}
-              aria-current={active ? 'page' : undefined}
-              title={!isExpanded ? label : undefined}
-              onClick={() => { go(id); onSelect?.() }}
-            >
+              return (
+                <button
+                  key={`${id}-${label}`}
+                  type="button"
+                  data-tour={`nav-${id}-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+                  className={`sidebar-link ${active ? 'is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  title={!isExpanded ? label : undefined}
+                  onClick={() => { go(id); onSelect?.() }}
+                >
               <Icon className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>{label}</span>
             </button>
@@ -79,11 +87,12 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: 
         })}
       </nav>
       <div className="sidebar-group-label" aria-hidden="true"><span>System</span></div>
-      <nav className="sidebar-nav" aria-label="Secondary navigation">
+      <nav className="sidebar-nav" aria-label="Secondary navigation" data-tour="nav-secondary">
         {secondaryNav.map(({ id, label, icon: Icon }) => (
           <button
             key={label}
             type="button"
+            data-tour={`nav-${id}-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
             className={`sidebar-link ${activeId === id ? 'is-active' : ''}`}
             aria-current={activeId === id ? 'page' : undefined}
             title={!isExpanded ? label : undefined}
@@ -111,6 +120,11 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: 
             {renderNav(() => setMobileOpen(false))}
             <div className="sidebar-foot">
               <button type="button" className="sidebar-link" onClick={() => { setMobileOpen(false); onAskHelp() }}><Sparkles className="sidebar-icon" size={19} aria-hidden="true" /><span className="sidebar-label is-visible">Ask For Help</span></button>
+              {userName && onSignOut ? (
+                <button type="button" className="sidebar-link" onClick={() => { setMobileOpen(false); onSignOut() }}><LogOut className="sidebar-icon" size={19} aria-hidden="true" /><span className="sidebar-label is-visible">Sign out</span></button>
+              ) : (
+                <button type="button" className="sidebar-link" onClick={() => go('login')}><LayoutDashboard className="sidebar-icon" size={19} aria-hidden="true" /><span className="sidebar-label is-visible">Sign in</span></button>
+              )}
             </div>
           </aside>
         </div>
@@ -139,18 +153,32 @@ export function SidebarLayout({ route, navigate, onTour, onAskHelp, children }: 
           {renderNav()}
 
           <div className="sidebar-foot">
-            <button id="ask-help-btn" type="button" className="sidebar-link" title={!isExpanded ? 'Ask For Help' : undefined} onClick={onAskHelp}>
+            <button id="ask-help-btn" data-tour="ask-help" type="button" className="sidebar-link" title={!isExpanded ? 'Ask For Help' : undefined} onClick={onAskHelp}>
               <Sparkles className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Ask For Help</span>
             </button>
-            <button type="button" className="sidebar-link" title={!isExpanded ? 'Guided tour' : undefined} onClick={onTour}>
+            <button data-tour="btn-tour" type="button" className="sidebar-link" title={!isExpanded ? 'Guided tour' : undefined} onClick={onTour}>
               <HelpCircle className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
               <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Guided tour</span>
             </button>
-            <button type="button" className="sidebar-link" title={!isExpanded ? 'Sign in' : undefined} onClick={() => go('login')}>
-              <LayoutDashboard className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
-              <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign in</span>
-            </button>
+            {userName && onSignOut ? (
+              <>
+                <div className={`sidebar-user ${isExpanded ? 'is-visible' : ''}`} title={userName} aria-label={`Signed in as ${userName}`}>
+                  <span className="sidebar-avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
+                  <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>{userName}</span>
+                </div>
+                <button type="button" className="sidebar-link" title={!isExpanded ? 'Sign out' : undefined} onClick={onSignOut}>
+                  <LogOut className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
+                  <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign out</span>
+                </button>
+              </>
+            ) : (
+              <button type="button" className="sidebar-link" title={!isExpanded ? 'Sign in' : undefined} onClick={() => go('login')}>
+                <LayoutDashboard className="sidebar-icon" size={19} strokeWidth={2} aria-hidden="true" />
+                <span className={`sidebar-label ${isExpanded ? 'is-visible' : ''}`}>Sign in</span>
+              </button>
+            )}
+            <div className="sidebar-theme"><ThemeToggle dark={dark} onToggle={onThemeToggle} collapsed={!isExpanded} /></div>
           </div>
         </div>
       </aside>

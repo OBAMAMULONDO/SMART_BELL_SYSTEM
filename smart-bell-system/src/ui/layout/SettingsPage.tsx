@@ -18,7 +18,7 @@ export function SettingsPage({ provider, onProvider, apiKey, onApiKey, integrati
         <div><p className="eyebrow">Settings</p><h1>Connect external parties / tools</h1><p className="subtitle">Bring your own AI provider key for the scoped Smart Bell assistant.</p></div>
       </div>
       <div className="settings-grid animate-in">
-        <section className="section" style={{ marginBottom: 0 }}>
+        <section className="section" style={{ marginBottom: 0 }} data-tour="external-tools">
           <div className="row space" style={{ marginBottom: 16 }}>
             <div className="row" style={{ gap: 10 }}><span className="state-icon"><Plug size={20} aria-hidden="true" /></span><h2>AI provider integration</h2></div>
             {integration.configured ? <span className="chip chip-success"><CheckCircle2 size={13} aria-hidden="true" /> Connected {integration.keyHint}</span> : <span className="chip">Not connected</span>}
@@ -39,7 +39,7 @@ export function SettingsPage({ provider, onProvider, apiKey, onApiKey, integrati
             <div><button type="submit" className="btn btn-primary" disabled={saving || apiKey.length < 8}><KeyRound size={16} aria-hidden="true" /> {saving ? 'Saving...' : 'Save encrypted key'}</button></div>
           </form>
         </section>
-        <section className="section" style={{ marginBottom: 0 }}>
+        <section className="section" style={{ marginBottom: 0 }} data-tour="guardrails">
           <h2 style={{ marginBottom: 16 }}>Guardrails</h2>
           <ol className="steps">
             <li><span className="step-num">1</span><span><strong>Scope:</strong> only Smart Bell timetables, overrides, mute toggles, device status and docs.</span></li>

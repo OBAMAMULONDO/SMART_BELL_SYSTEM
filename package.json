@@ -4,6 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "dev:all": "trap 'kill 0' EXIT INT TERM; npm --prefix smart-bell-system/server run dev & npm --prefix smart-bell-system run dev & wait",
+    "dev:backend": "npm --prefix smart-bell-system/server run dev",
+    "dev:frontend": "npm --prefix smart-bell-system run dev",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
