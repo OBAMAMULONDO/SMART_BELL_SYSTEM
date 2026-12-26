@@ -13,10 +13,10 @@ export function BottomInfo({ progress, conflicts, availability, teacherLabel }: 
   const [tab, setTab] = useState<'progress' | 'conflicts' | 'availability'>('progress')
   const blocking = conflicts.filter((c) => c.severity === 'blocking')
   return (
-    <section className="sched-bottom" aria-label="Timetable information">
+    <section className="sched-bottom" aria-label="Timetable information" data-tour="validation-panel">
       <div className="sched-bottom-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'progress'} className={`pill ${tab === 'progress' ? 'is-active' : ''}`} onClick={() => setTab('progress')}>Progress · {progress.totalScheduled}/{progress.totalRequired}</button>
-        <button type="button" role="tab" aria-selected={tab === 'conflicts'} className={`pill ${tab === 'conflicts' ? 'is-active' : ''}`} onClick={() => setTab('conflicts')}>Validation · {conflicts.length}{blocking.length ? ` (${blocking.length} blocking)` : ''}</button>
+        <button data-tour="validation-tab" type="button" role="tab" aria-selected={tab === 'conflicts'} className={`pill ${tab === 'conflicts' ? 'is-active' : ''}`} onClick={() => setTab('conflicts')}>Validation · {conflicts.length}{blocking.length ? ` (${blocking.length} blocking)` : ''}</button>
         <button type="button" role="tab" aria-selected={tab === 'availability'} className={`pill ${tab === 'availability' ? 'is-active' : ''}`} onClick={() => setTab('availability')}>Availability{teacherLabel ? ` · ${teacherLabel}` : ''}</button>
       </div>
       <div className="sched-bottom-body">

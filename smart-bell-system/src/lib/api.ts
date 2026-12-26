@@ -489,7 +489,7 @@ export interface OnboardingProgress {
   stepKey: string
   completedSteps: string[]
   skippedSteps: string[]
-  verification: Record<string, unknown>
+  verification: Record<string, { status?: 'completed' | 'skipped' | string; at?: string; route?: string; [key: string]: unknown }>
   createdRecords: {
     timetableIds: string[]
     classIds: string[]

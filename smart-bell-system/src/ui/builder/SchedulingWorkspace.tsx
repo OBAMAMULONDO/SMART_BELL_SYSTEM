@@ -547,7 +547,7 @@ export function SchedulingWorkspace() {
   const teacherQualifications = (t: Teacher) => ws.qualifications.filter((q) => q.teacherId === t._id && q.status === 'active').map((q) => q.subjectId)
 
   return (
-    <div className="sched-workspace animate-in">
+    <div className="sched-workspace animate-in" data-tour="builder-workspace">
       <div className="sched-topbar">
         <div className="sched-topbar-title">
           <div className="eyebrow">Smart Bell · Timetable Builder</div>
@@ -557,12 +557,12 @@ export function SchedulingWorkspace() {
         </div>
         <div className="sched-topbar-actions">
           <button type="button" className="btn" onClick={() => setShowExcelImport(true)}><FileSpreadsheet size={15} aria-hidden="true" /> Import Excel</button>
-          <button type="button" className="btn" onClick={() => setShowReports(true)}><FileText size={15} aria-hidden="true" /> Reports & Export</button>
-          <button type="button" className="btn" onClick={() => setShowVersionControl(true)}><BellRing size={15} aria-hidden="true" /> Versions & Bell</button>
+          <button data-tour="reports-btn" type="button" className="btn" onClick={() => setShowReports(true)}><FileText size={15} aria-hidden="true" /> Reports & Export</button>
+          <button data-tour="versions-btn" type="button" className="btn" onClick={() => setShowVersionControl(true)}><BellRing size={15} aria-hidden="true" /> Versions & Bell</button>
           <button type="button" className="btn-icon" title="Undo" aria-label="Undo" disabled={!history.length || !!readOnly} onClick={undo}><Undo2 size={16} aria-hidden="true" /></button>
           <button type="button" className="btn-icon" title="Redo" aria-label="Redo" disabled={!future.length || !!readOnly} onClick={redo}><Redo2 size={16} aria-hidden="true" /></button>
-          <button type="button" className="btn" disabled={!!readOnly || saving || !dirty} onClick={() => void persist()}><Save size={15} aria-hidden="true" /> Save</button>
-          <button type="button" className="btn btn-primary" disabled={!!readOnly || saving || blocking.length > 0} onClick={() => void publish()}><Send size={15} aria-hidden="true" /> Publish</button>
+          <button data-tour="save-btn" type="button" className="btn" disabled={!!readOnly || saving || !dirty} onClick={() => void persist()}><Save size={15} aria-hidden="true" /> Save</button>
+          <button data-tour="publish-btn" type="button" className="btn btn-primary" disabled={!!readOnly || saving || blocking.length > 0} onClick={() => void publish()}><Send size={15} aria-hidden="true" /> Publish</button>
           {readOnly && <button type="button" className="btn" onClick={() => void createDraft()}><Copy size={15} aria-hidden="true" /> Create Draft</button>}
           <button type="button" className="btn" disabled title="Automatic scheduling is a future enhancement"><Layers size={15} aria-hidden="true" /> Automatic (Future)</button>
           <button type="button" className="btn btn-danger" onClick={() => void deleteCurrentTimetable()}><Trash2 size={15} aria-hidden="true" /> Delete Timetable</button>
@@ -578,11 +578,11 @@ export function SchedulingWorkspace() {
             <button type="button" className="btn-icon" aria-label="Dismiss setup guide" onClick={() => setShowSetupGuide(false)}><X size={15} /></button>
           </div>
           <div className="builder-setup-guide-actions">
-            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setClassEdit(null)}><Users size={15} aria-hidden="true" /> 1. Add a class</button>
-            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setSubjectEdit(null)}><BookOpen size={15} aria-hidden="true" /> 2. Add a subject</button>
-            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setTeacherEdit(null)}><UserPlus size={15} aria-hidden="true" /> 3. Add a teacher</button>
-            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setRoomEdit(null)}><Building2 size={15} aria-hidden="true" /> 4. Add a room</button>
-            <button type="button" className="btn" disabled={!!readOnly} onClick={() => setActivityEdit(null)}><Layers size={15} aria-hidden="true" /> 5. Add an activity</button>
+            <button data-tour="setup-add-class" type="button" className="btn" disabled={!!readOnly} onClick={() => setClassEdit(null)}><Users size={15} aria-hidden="true" /> 1. Add a class</button>
+            <button data-tour="setup-add-subject" type="button" className="btn" disabled={!!readOnly} onClick={() => setSubjectEdit(null)}><BookOpen size={15} aria-hidden="true" /> 2. Add a subject</button>
+            <button data-tour="setup-add-teacher" type="button" className="btn" disabled={!!readOnly} onClick={() => setTeacherEdit(null)}><UserPlus size={15} aria-hidden="true" /> 3. Add a teacher</button>
+            <button data-tour="setup-add-room" type="button" className="btn" disabled={!!readOnly} onClick={() => setRoomEdit(null)}><Building2 size={15} aria-hidden="true" /> 4. Add a room</button>
+            <button data-tour="setup-add-activity" type="button" className="btn" disabled={!!readOnly} onClick={() => setActivityEdit(null)}><Layers size={15} aria-hidden="true" /> 5. Add an activity</button>
             <button type="button" className="btn" onClick={() => setShowExcelImport(true)}><FileSpreadsheet size={15} aria-hidden="true" /> Or import Excel</button>
           </div>
         </div>
@@ -607,15 +607,15 @@ export function SchedulingWorkspace() {
           <option value="regular">Regular</option><option value="exam">Exam</option><option value="half-day">Half day</option><option value="holiday">Holiday</option>
         </select>
         <div className="sched-controlbar-right">
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setSubjectEdit(null)}><BookOpen size={14} aria-hidden="true" /> Subject</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setTeacherEdit(null)}><UserPlus size={14} aria-hidden="true" /> Teacher</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setClassEdit(null)}><Users size={14} aria-hidden="true" /> Class</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setRoomEdit(null)}><Building2 size={14} aria-hidden="true" /> Room</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setShowCurriculum(true)}><Layers size={14} aria-hidden="true" /> Curriculum</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setShowDays(true)}><CalendarDays size={14} aria-hidden="true" /> Days</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setShowPeriodsManager(true)}><SlidersHorizontal size={14} aria-hidden="true" /> Periods</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setBreakEditId(null)}><Clock size={14} aria-hidden="true" /> Break</button>
-          <button type="button" className="pill" disabled={!!readOnly} onClick={() => setShowReorder(true)}>Reorder</button>
+          <button data-tour="btn-subject" type="button" className="pill" disabled={!!readOnly} onClick={() => setSubjectEdit(null)}><BookOpen size={14} aria-hidden="true" /> Subject</button>
+          <button data-tour="btn-teacher" type="button" className="pill" disabled={!!readOnly} onClick={() => setTeacherEdit(null)}><UserPlus size={14} aria-hidden="true" /> Teacher</button>
+          <button data-tour="btn-class" type="button" className="pill" disabled={!!readOnly} onClick={() => setClassEdit(null)}><Users size={14} aria-hidden="true" /> Class</button>
+          <button data-tour="btn-room" type="button" className="pill" disabled={!!readOnly} onClick={() => setRoomEdit(null)}><Building2 size={14} aria-hidden="true" /> Room</button>
+          <button data-tour="btn-curriculum" type="button" className="pill" disabled={!!readOnly} onClick={() => setShowCurriculum(true)}><Layers size={14} aria-hidden="true" /> Curriculum</button>
+          <button data-tour="btn-days" type="button" className="pill" disabled={!!readOnly} onClick={() => setShowDays(true)}><CalendarDays size={14} aria-hidden="true" /> Days</button>
+          <button data-tour="btn-periods" type="button" className="pill" disabled={!!readOnly} onClick={() => setShowPeriodsManager(true)}><SlidersHorizontal size={14} aria-hidden="true" /> Periods</button>
+          <button data-tour="btn-break" type="button" className="pill" disabled={!!readOnly} onClick={() => setBreakEditId(null)}><Clock size={14} aria-hidden="true" /> Break</button>
+          <button data-tour="btn-reorder" type="button" className="pill" disabled={!!readOnly} onClick={() => setShowReorder(true)}>Reorder</button>
         </div>
       </div>
 
@@ -634,6 +634,7 @@ export function SchedulingWorkspace() {
               <strong>{currentResources.find((r) => r.id === resourceId)?.label || 'No resource selected'}</strong>
               <span className="builder-meta">{ws.startTime}–{ws.endTime} · {activeDays(ws).length} days · {orderedPeriods(ws).length} periods · Drag activities or occurrences between cells</span>
             </div>
+            <div data-tour="workspace-grid">
             <WorkspaceGrid
               ws={ws} perspective={perspective} resourceId={resourceId} readOnly={!!readOnly}
               slotMap={slotMap} conflicts={conflicts}
@@ -643,6 +644,7 @@ export function SchedulingWorkspace() {
               onEditBreak={(id) => setBreakEditId(id)}
               onEditPeriod={(id) => setPeriodEditId(id)}
             />
+            </div>
             <BottomInfo
               progress={progress} conflicts={conflicts} availability={perspective === 'teacher' ? availability : null}
               teacherLabel={perspective === 'teacher' ? ws.teachers.find((t) => t._id === resourceId)?.fullName || '' : ''}

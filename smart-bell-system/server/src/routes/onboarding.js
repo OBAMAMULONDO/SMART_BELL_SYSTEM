@@ -58,7 +58,7 @@ onboardingRouter.put('/onboarding/progress', async (req, res) => {
   res.json({ progress });
 });
 
-onboardingRouter.post('/onboarding/reset', async (_req, res) => {
+onboardingRouter.post('/onboarding/reset', async (req, res) => {
   await store.deleteOnboardingProgress(req.user.tenantId, req.user.userId);
   const progress = await store.getOnboardingProgress(req.user.tenantId, req.user.userId);
   res.json({ progress });
