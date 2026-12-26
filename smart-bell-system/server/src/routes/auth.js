@@ -3,9 +3,9 @@ import { env } from '../config/env.js';
 import { posthog } from '../config/posthog.js';
 import {
   CSRF_COOKIE, REFRESH_COOKIE, clearAuthCookies, createAuthSession,
-  publicClaims, requireAuth, rotateRefreshToken, setAuthCookies,
+  publicClaims, requireAuth, rotateRefreshToken, setAuthCookies,hashRefreshToken
 } from '../middleware/auth.js';
-import { authLimiter, refreshLimiter } from '../middleware/security.js';
+import { authLimiter, refreshLimiter, } from '../middleware/security.js';
 import { store } from '../services/store.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 
