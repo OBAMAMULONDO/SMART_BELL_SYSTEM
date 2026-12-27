@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 
 if (!process.env.SCHEDULING_TEST_MONGO) process.env.MONGODB_URI = '';
 
+const { store } = await import('./services/store.js');
 const { createApp } = await import('./index.js');
 const app = await createApp();
 const server = app.listen(0);
@@ -19,7 +20,9 @@ async function req(method, path, body) {
 const email = `scheduling+${Date.now()}@example.test`;
 const reg = await req('POST', '/api/auth/register', { name: 'Scheduling Admin', email, password: 'scheduling-pass-1234' });
 assert.equal(reg.status, 201);
-headers.authorization = `Bearer ${reg.body.accessToken}`;
+await store.setUserRole(reg.body.user.id, 'admin');
+const adminLogin = await req('POST', '/api/auth/login', { name: 'Scheduling Admin', email, password: 'scheduling-pass-1234' });
+headers.authorization = `Bearer ${adminLogin.body.accessToken}`;
 
 const get = (p) => req('GET', p);
 const post = (p, b) => req('POST', p, b);

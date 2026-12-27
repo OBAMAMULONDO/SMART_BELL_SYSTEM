@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 
 if (!process.env.AUTH_TEST_MONGO) process.env.MONGODB_URI = '';
+const { store } = await import('./services/store.js');
 const { createApp } = await import('./index.js');
 if (process.env.AUTH_TEST_MONGO) await mongoose.connect(process.env.AUTH_TEST_MONGO_URI || process.env.MONGODB_URI);
 if (process.env.AUTH_TEST_MONGO && mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
@@ -37,15 +38,20 @@ const suffix = Date.now();
 const email = `auth+${suffix}@example.test`;
 const reg = await req('POST', '/api/auth/register', { name: 'Auth Admin', email, password: 'AuthPass123!' });
 assert.equal(reg.status, 201, JSON.stringify(reg.body));
+assert.equal(reg.body.user.role, 'user');
+await store.setUserRole(reg.body.user.id, 'admin');
+const bootstrapLogin = await req('POST', '/api/auth/login', { email, password: 'AuthPass123!' });
+assert.equal(bootstrapLogin.status, 200);
 const regCookies = cookiesOf(reg.res);
-const bearer = { authorization: `Bearer ${reg.body.accessToken}` };
+const bearer = { authorization: `Bearer ${bootstrapLogin.body.accessToken}` };
 const csrfHeaders = {
   cookie: `sb_refresh=${regCookies.sb_refresh}; sb_csrf=${regCookies.sb_csrf}`,
   'x-csrf-token': regCookies.sb_csrf,
 };
 
-check('1. register issues short-lived access token and hashed HttpOnly refresh cookie', () => {
+check('1. registration creates a non-admin account and issues short-lived tokens', () => {
   assert.ok(reg.body.accessToken.split('.').length === 3);
+  assert.equal(reg.body.user.role, 'user');
   assert.ok(regCookies.sb_refresh);
   assert.ok(regCookies.sb_csrf);
   const setCookie = reg.res.headers.getSetCookie?.().join('; ') || '';
@@ -80,7 +86,7 @@ check('5. refresh rotates refresh token and issues a new access token', () => {
   assert.equal(refreshed.body.user.email, email);
 });
 
-const oldAccess = await req('GET', '/api/auth/me', undefined, bearer);
+const oldAccess = await req('GET', '/api/auth/me', undefined, { authorization: `Bearer ${reg.body.accessToken}` });
 check('6. rotating the refresh token invalidates the previous access session', () => {
   assert.equal(oldAccess.status, 401);
 });
@@ -103,23 +109,28 @@ const loginBearer = { authorization: `Bearer ${login.body.accessToken}` };
 const sessions = await req('GET', '/api/auth/sessions', undefined, loginBearer);
 check('8. active sessions are listed without exposing token hashes', () => {
   assert.equal(sessions.status, 200);
-  assert.equal(sessions.body.sessions.length, 1);
+  assert.equal(sessions.body.sessions.length, 2);
   assert.ok(!JSON.stringify(sessions.body).includes('tokenHash'));
 });
 
 const otherEmail = `other+${suffix}@example.test`;
 const otherReg = await req('POST', '/api/auth/register', { name: 'Other Admin', email: otherEmail, password: 'OtherPass123!' });
 assert.equal(otherReg.status, 201);
+const deniedRegistrationAdminRoute = await req('PUT', '/api/schedule/default/1', { startTime: '07:00', endTime: '07:40' }, { authorization: `Bearer ${otherReg.body.accessToken}` });
+check('9. a newly registered account cannot use admin-only routes', () => {
+  const denied = deniedRegistrationAdminRoute;
+  assert.equal(denied.status, 403);
+});
 const otherBearer = { authorization: `Bearer ${otherReg.body.accessToken}` };
 const otherCatalog = await req('GET', '/api/timetables/catalog', undefined, otherBearer);
-check('9. tenant isolation prevents cross-user data leakage', () => {
+check('10. tenant isolation prevents cross-user data leakage', () => {
   assert.equal(otherCatalog.status, 200);
   assert.equal(otherCatalog.body.timetables.length, 0);
   assert.notEqual(otherReg.body.user.tenantId, login.body.user.tenantId);
 });
 
 const badLogin = await req('POST', '/api/auth/login', { email, password: 'wrong-password' });
-check('10. progressive failure delay still returns 401 for invalid credentials', () => {
+check('11. progressive failure delay still returns 401 for invalid credentials', () => {
   assert.equal(badLogin.status, 401);
 });
 
@@ -129,7 +140,7 @@ const revoke = await req('DELETE', `/api/auth/sessions/${sessions.body.sessions[
   'x-csrf-token': loginCookies.sb_csrf,
 });
 const afterRevoke = await req('GET', '/api/auth/me', undefined, loginBearer);
-check('11. explicit session revocation invalidates its access token', () => {
+check('12. explicit session revocation invalidates its access token', () => {
   assert.equal(revoke.status, 200);
   assert.equal(afterRevoke.status, 401);
 });
@@ -137,7 +148,7 @@ check('11. explicit session revocation invalidates its access token', () => {
 const auditLogin = await req('POST', '/api/auth/login', { email, password: 'AuthPass123!' });
 assert.equal(auditLogin.status, 200);
 const audit = await req('GET', '/api/audit?limit=100', undefined, { authorization: `Bearer ${auditLogin.body.accessToken}` });
-check('12. security events are written to the audit log', () => {
+check('13. security events are written to the audit log', () => {
   const actions = (audit.body.events || []).map((e) => e.action);
   assert.ok(actions.includes('user_signed_up'));
   assert.ok(actions.includes('session_refreshed'));

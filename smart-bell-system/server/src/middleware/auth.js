@@ -58,7 +58,7 @@ export async function createAuthSession(user, meta = {}, existingFamilyId = '') 
   const claims = {
     sub: String(user._id || user.userId || user.providerId),
     tid: String(user.tenantId || 'default-tenant'),
-    role: user.role || 'admin',
+    role: user.role || 'user',
     name: user.name || user.email,
     email: user.email,
     provider: user.provider,
@@ -167,11 +167,11 @@ export async function requireAuth(req, res, next) {
     session = {
       userId: String(record.userId),
       tenantId: String(record.tenantId),
-      role: 'admin',
+      role: 'user',
       sid: String(record._id),
     };
     const user = await store.getUserById(session.userId);
-    if (user) Object.assign(session, { role: user.role || 'admin', name: user.name || user.email, email: user.email, provider: user.provider, providerId: user.providerId });
+    if (user) Object.assign(session, { role: user.role || 'user', name: user.name || user.email, email: user.email, provider: user.provider, providerId: user.providerId });
   }
   req.user = session;
   req.authToken = bearer;

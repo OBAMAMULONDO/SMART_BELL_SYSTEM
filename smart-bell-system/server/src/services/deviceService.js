@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { store } from './store.js';
 import { BELL_TIMEZONE, getBellStatus } from './bellService.js';
+import { postJsonToEndpoint, resolvePublicEndpoint } from './endpointSecurity.js';
 
 const DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const ONLINE_WINDOW_MS = 120000;
@@ -33,17 +34,16 @@ export async function pushToEndpoint(state, payload) {
   if (!state.device.endpointEnabled || !url) return { sent: false, reason: 'no_endpoint', ok: false };
   const started = Date.now();
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-device-key': String(state.device.deviceKey || '') },
-      body: JSON.stringify({ ...payload, tenantId: state.tenantId, deviceId: state.device.deviceId, timezone: BELL_TIMEZONE }),
-      signal: AbortSignal.timeout(5000),
-    });
+    const target = await resolvePublicEndpoint(url);
+    const res = await postJsonToEndpoint(target, {
+      'content-type': 'application/json',
+      'x-device-key': String(state.device.deviceKey || ''),
+    }, JSON.stringify({ ...payload, tenantId: state.tenantId, deviceId: state.device.deviceId, timezone: BELL_TIMEZONE }));
     const result = { sent: true, ok: res.ok, status: res.status, latencyMs: Date.now() - started };
     await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: result.ok ? 'ok' : `http_${res.status}` } });
     return result;
   } catch (error) {
-    const result = { sent: true, ok: false, error: error instanceof Error ? error.message : String(error), latencyMs: Date.now() - started };
+    const result = { sent: true, ok: false, error: 'Endpoint request failed', latencyMs: Date.now() - started };
     await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: 'failed', lastError: result.error } });
     return result;
   }
@@ -86,11 +86,10 @@ export async function saveDeviceEndpoint(tenantId, body, actor) {
   let endpointUrl = '';
   if (rawUrl) {
     try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { status: 400, error: 'Endpoint must use http:// or https://' };
-      endpointUrl = parsed.toString();
+      const target = await resolvePublicEndpoint(rawUrl);
+      endpointUrl = target.url.toString();
     } catch {
-      return { status: 400, error: 'Invalid endpoint URL' };
+      return { status: 422, error: 'Endpoint must be a valid HTTP(S) URL resolving only to public IP addresses' };
     }
   }
   const state = await ensureDeviceKey(tenantId);

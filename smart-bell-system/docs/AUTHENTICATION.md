@@ -21,7 +21,11 @@ Users belong to a school tenant (`tenantId`) and hold one role: `super_admin`, `
    - Generic failure message (`"Invalid credentials"`) to prevent account enumeration; detailed reason logged server-side without secrets.
 4. **Email OTP / Magic Link (planned, Resend):** single-use, 10-minute expiry, rate-limited per recipient and IP, `RESEND_API_KEY` / `RESEND_FROM_EMAIL` env-only.
 
-**OAuth redirect flow (implemented slice):** `/api/auth/google/start` (Gmail-only UI) → Google → `/api/auth/google/callback` → `?next` validated against allowlist → sets HttpOnly `sb_session` cookie → redirects to `next`. With blank Google credentials, `/start` redirects to `/login?error=oauth_not_configured`; no auto-login stub.
+Self-registration and first-time OAuth sign-ins receive the `user` role. Administrator access must be granted by a trusted operator directly in the user store; do not make public registration an administrator bootstrap path. After changing a role, revoke the account's existing sessions so old access tokens cannot retain prior permissions.
+
+For MongoDB deployments, an operator can promote a verified account with `db.users.updateOne({ email: "admin@example.org" }, { $set: { role: "admin" } })` in the application database. Confirm the account identity out of band before running this operation.
+
+**OAuth redirect flow (implemented slice):** `/api/auth/google/start` (Gmail-only UI) → Google → `/api/auth/google/callback` → browser-bound, one-time state and `?next` validated against allowlist → sets HttpOnly auth cookies → redirects to `next`. With blank Google credentials, `/start` redirects to `/login?error=oauth_not_configured`; no auto-login stub.
 
 ---
 

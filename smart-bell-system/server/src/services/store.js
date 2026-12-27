@@ -97,7 +97,7 @@ export const store = {
   async upsertUser(user) {
     const existing = await this.getUserByProvider(user.provider, user.providerId);
     const tenantId = existing?.tenantId && existing.tenantId !== 'default-tenant' ? existing.tenantId : user.tenantId;
-    const incoming = { ...user, tenantId };
+    const incoming = { ...user, role: existing?.role || user.role || 'user', tenantId };
     if (dbMode === 'mongo') {
       const saved = await User.findOneAndUpdate({ provider: incoming.provider, providerId: incoming.providerId }, { $set: incoming }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
       if (!saved.tenantId || saved.tenantId === 'default-tenant') return this.setUserTenantId(String(saved._id));
@@ -114,6 +114,12 @@ export const store = {
       try { return User.findById(id).lean(); } catch { return User.findOne({ _id: String(id) }).lean(); }
     }
     return mem.users.find((u) => String(u._id) === String(id)) || null;
+  },
+  async setUserRole(id, role) {
+    if (dbMode === 'mongo') return User.findByIdAndUpdate(id, { $set: { role } }, { new: true }).lean();
+    const user = mem.users.find((item) => String(item._id) === String(id));
+    if (user) user.role = role;
+    return user || null;
   },
   async setUserTenantId(id) {
     const tenantId = `tenant-${String(id)}`;
