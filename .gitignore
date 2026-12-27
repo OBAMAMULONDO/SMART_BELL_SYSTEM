@@ -1,7 +1,10 @@
 # Environment / secrets
 .env
 .env.*
+<<<<<<< HEAD
+=======
 .env.production
+>>>>>>> origin/main
 !.env.example
 !.env.sample
 *.pem

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 
 if (!process.env.VERSIONING_TEST_MONGO) process.env.MONGODB_URI = '';
+const { store } = await import('./services/store.js');
 const { createApp } = await import('./index.js');
 if (process.env.VERSIONING_TEST_MONGO) await mongoose.connect(process.env.MONGODB_URI);
 if (process.env.VERSIONING_TEST_MONGO && mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
@@ -20,7 +21,13 @@ async function req(method, path, body) {
 const email = `versioning+${Date.now()}@example.test`;
 const reg = await req('POST', '/api/auth/register', { name: 'Versioning Admin', email, password: 'versioning-pass-1234' });
 assert.equal(reg.status, 201, JSON.stringify(reg.body));
+<<<<<<< HEAD
+await store.setUserRole(reg.body.user.id, 'admin');
+const adminLogin = await req('POST', '/api/auth/login', { email, password: 'versioning-pass-1234' });
+headers.authorization = `Bearer ${adminLogin.body.accessToken}`;
+=======
 headers.authorization = `Bearer ${reg.body.accessToken}`;
+>>>>>>> origin/main
 
 const get = (p) => req('GET', p);
 const post = (p, b) => req('POST', p, b);
