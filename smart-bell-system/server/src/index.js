@@ -82,6 +82,12 @@ export async function createApp() {
   return app;
 }
 
+let appPromise;
+export default function handler(req, res, next) {
+  if (!appPromise) appPromise = createApp();
+  return appPromise.then((app) => app(req, res, next));
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const app = await createApp();
   const server = app.listen(env.port, () => {

@@ -3,6 +3,7 @@ import { store } from './store.js';
 import { BELL_TIMEZONE, getBellStatus } from './bellService.js';
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
+import { env } from '../config/env.js';
 
 const DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const ONLINE_WINDOW_MS = 120000;
@@ -111,16 +112,27 @@ export async function getDeviceStatus(tenantId, now = new Date()) {
   };
 }
 
-async function getDomainIp(domain) {
-  try {
-
-    const result = await dns.lookup(domain, { all: true });
-    return result;
-    
-    
-  } catch (error) {
-    return false
+function selfHostnames() {
+  const candidates = [
+    env.appBaseUrl,
+    env.apiBaseUrl,
+    ...env.corsOrigins,
+    process.env.VERCEL_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ];
+  const hosts = new Set(['localhost']);
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const value = String(candidate).trim();
+      const parsed = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+      const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      if (host) hosts.add(host);
+    } catch {
+      continue;
+    }
   }
+  return hosts;
 }
 
 export async function saveDeviceEndpoint(tenantId, body, actor) {
@@ -134,12 +146,11 @@ export async function saveDeviceEndpoint(tenantId, body, actor) {
       if (parsed.hash || parsed.search) return endpointError('Do not include query parameters or a #fragment in the URL.');
       if (parsed.port && ![80, 443].includes(Number(parsed.port))) return endpointError('Use the default port (80 for http, 443 for https) with no custom port.');
 
-      const currentHost = window.location.hostname;
-      const currentHostIp = getDomainIp(currentHost);
+      const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
 
-      if(currentHost === rawUrl || currentHostIp){}
-
-      const host = parsed.hostname.replace(/^\[|\]$/g, '');
+      if (selfHostnames().has(host)) {
+        return endpointError('That address points to this application itself.');
+      }
 
       if (net.isIP(host)) {
         if (isBlockedIp(host)) {
