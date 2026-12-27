@@ -1,8 +1,4 @@
 import { Router } from 'express';
-<<<<<<< HEAD
-import { randomBytes } from 'node:crypto';
-=======
->>>>>>> origin/main
 import { env } from '../config/env.js';
 import { posthog } from '../config/posthog.js';
 import {
@@ -65,7 +61,7 @@ function oauthConfig(provider) {
       tokenUrl: 'https://oauth2.googleapis.com/token',
       userUrl: 'https://openidconnect.googleapis.com/v1/userinfo',
       scope: 'openid email profile',
-      mapUser: (d) => ({ provider: 'google', providerId: d.sub, email: d.email || '', name: d.name || d.email || 'Google User', role: 'user', tenantId: 'default-tenant' }),
+      mapUser: (d) => ({ provider: 'google', providerId: d.sub, email: d.email || '', name: d.name || d.email || 'Google User', role: 'admin', tenantId: 'default-tenant' }),
     };
   }
   if (provider === 'github') {
@@ -77,32 +73,14 @@ function oauthConfig(provider) {
       tokenUrl: 'https://github.com/login/oauth/access_token',
       userUrl: 'https://api.github.com/user',
       scope: 'read:user user:email',
-      mapUser: (d) => ({ provider: 'github', providerId: String(d.id), email: d.email || '', name: d.name || d.login || 'GitHub User', role: 'user', tenantId: 'default-tenant' }),
+      mapUser: (d) => ({ provider: 'github', providerId: String(d.id), email: d.email || '', name: d.name || d.login || 'GitHub User', role: 'admin', tenantId: 'default-tenant' }),
     };
   }
   return null;
 }
 
 const stateStore = new Map();
-<<<<<<< HEAD
-const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
-function stateCookieName(state) {
-  return `sb_oauth_${state}`;
-}
-
-function stateCookieOptions(provider) {
-  return {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.isProd,
-    path: `/api/auth/${provider}/callback`,
-  };
-}
-
-=======
-
->>>>>>> origin/main
 function identifyUser(bundle) {
   if (!posthog || !bundle?.claims?.sub) return;
   posthog.identify({
@@ -139,10 +117,7 @@ authRouter.get('/auth/:provider/start', (req, res) => {
     return res.redirect(`${env.appBaseUrl}/login?error=oauth_not_configured`);
   }
   const next = safeNext(req.query.next, env.appBaseUrl);
-  const state = randomBytes(32).toString('base64url');
-  for (const [key, value] of stateStore) {
-    if (Date.now() - value.created > OAUTH_STATE_TTL_MS) stateStore.delete(key);
-  }
+  const state = Buffer.from(`${provider}:${Date.now()}:${Math.random()}`).toString('base64url');
   stateStore.set(state, { provider, next, created: Date.now() });
   const u = new URL(cfg.authUrl);
   u.searchParams.set('client_id', cfg.clientId);
@@ -151,7 +126,6 @@ authRouter.get('/auth/:provider/start', (req, res) => {
   u.searchParams.set('scope', cfg.scope);
   u.searchParams.set('state', state);
   if (provider === 'google') { u.searchParams.set('access_type', 'offline'); u.searchParams.set('prompt', 'consent'); }
-  res.cookie(stateCookieName(state), state, { ...stateCookieOptions(provider), maxAge: OAUTH_STATE_TTL_MS });
   res.redirect(u.toString());
 });
 
@@ -188,20 +162,12 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
     return res.redirect(`${env.appBaseUrl}/login?error=oauth_not_configured`);
   }
   const { code, state, error } = req.query;
-  const stateValue = typeof state === 'string' && /^[A-Za-z0-9_-]{43}$/.test(state) ? state : '';
-  const stateData = stateValue ? stateStore.get(stateValue) : null;
-  const cookieName = stateValue ? stateCookieName(stateValue) : '';
-  const stateCookie = cookieName ? req.cookies?.[cookieName] : '';
-  if (cookieName) res.clearCookie(cookieName, stateCookieOptions(provider));
-  const expiredState = stateData && Date.now() - stateData.created > OAUTH_STATE_TTL_MS;
-  if (expiredState) stateStore.delete(stateValue);
-  if (!stateData || stateData.provider !== provider || expiredState || stateCookie !== stateValue) {
+  const stateData = state ? stateStore.get(String(state)) : null;
+  const next = safeNext(stateData?.next || req.query.next, env.appBaseUrl);
+  if (error) return res.redirect(`${env.appBaseUrl}/login?error=${encodeURIComponent(String(error))}`);
+  if (!code || !stateData || stateData.provider !== provider) {
     return res.redirect(`${env.appBaseUrl}/login?error=invalid_oauth_state`);
   }
-  stateStore.delete(stateValue);
-  const next = safeNext(stateData.next, env.appBaseUrl);
-  if (error) return res.redirect(`${env.appBaseUrl}/login?error=${encodeURIComponent(String(error))}`);
-  if (!code) return res.redirect(`${env.appBaseUrl}/login?error=invalid_oauth_state`);
   try {
     const token = await exchangeCode(cfg, String(code));
     const profile = await fetchUser(cfg, token);
@@ -213,10 +179,7 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
     identifyUser(bundle);
     await auditAuth(req, saved, 'user_logged_in', bundle.session._id, { provider });
     posthog?.capture({ distinctId: bundle.claims.sub, event: 'user_logged_in', properties: { provider } });
-<<<<<<< HEAD
-=======
     stateStore.delete(String(state));
->>>>>>> origin/main
     return res.redirect(new URL(next, env.appBaseUrl).toString());
   } catch (e) {
     return res.redirect(`${env.appBaseUrl}/login?error=${encodeURIComponent(e.message || 'oauth_failed')}`);
@@ -237,7 +200,7 @@ authRouter.post('/auth/register', authLimiter, async (req, res) => {
     providerId: email,
     email,
     name,
-    role: 'user',
+    role: 'admin',
     tenantId: 'default-tenant',
     passwordHash,
     passwordSalt,

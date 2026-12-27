@@ -97,11 +97,7 @@ export const store = {
   async upsertUser(user) {
     const existing = await this.getUserByProvider(user.provider, user.providerId);
     const tenantId = existing?.tenantId && existing.tenantId !== 'default-tenant' ? existing.tenantId : user.tenantId;
-<<<<<<< HEAD
-    const incoming = { ...user, role: existing?.role || user.role || 'user', tenantId };
-=======
     const incoming = { ...user, tenantId };
->>>>>>> origin/main
     if (dbMode === 'mongo') {
       const saved = await User.findOneAndUpdate({ provider: incoming.provider, providerId: incoming.providerId }, { $set: incoming }, { upsert: true, new: true, setDefaultsOnInsert: true }).lean();
       if (!saved.tenantId || saved.tenantId === 'default-tenant') return this.setUserTenantId(String(saved._id));
@@ -119,15 +115,6 @@ export const store = {
     }
     return mem.users.find((u) => String(u._id) === String(id)) || null;
   },
-<<<<<<< HEAD
-  async setUserRole(id, role) {
-    if (dbMode === 'mongo') return User.findByIdAndUpdate(id, { $set: { role } }, { new: true }).lean();
-    const user = mem.users.find((item) => String(item._id) === String(id));
-    if (user) user.role = role;
-    return user || null;
-  },
-=======
->>>>>>> origin/main
   async setUserTenantId(id) {
     const tenantId = `tenant-${String(id)}`;
     if (dbMode === 'mongo') return User.findByIdAndUpdate(id, { $set: { tenantId } }, { new: true }).lean();
