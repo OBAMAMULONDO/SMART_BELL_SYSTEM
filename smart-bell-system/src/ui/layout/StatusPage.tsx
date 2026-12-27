@@ -165,7 +165,10 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
           <label className="col" style={{ flex: '1 1 320px', gap: 6 }}>
             <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Endpoint URL (http:// or https://)</span>
-            <input className="input" type="url" aria-label="ESP32 endpoint URL" placeholder="http://esp32.local/command" value={endpointUrl} onChange={(e) => setEndpointDraft(e.target.value)} />
+            <input className="input" type="url" aria-label="ESP32 endpoint URL" placeholder="https://bell.example.com/command" value={endpointUrl} onChange={(e) => setEndpointDraft(e.target.value)} />
+            <small style={{ color: 'var(--text-muted, #6b7280)', fontSize: '0.78rem' }}>
+              Use a public http(s) URL with no username/password, query, fragment, or custom port — for example <code>https://bell.example.com/command</code>. Private and loopback addresses are blocked for security.
+            </small>
           </label>
           <label className="row" style={{ gap: 8, alignItems: 'center', paddingBottom: 10 }}>
             <input type="checkbox" checked={endpointEnabled} onChange={(e) => setEnabledDraft(e.target.checked)} aria-label="Enable push endpoint" />
