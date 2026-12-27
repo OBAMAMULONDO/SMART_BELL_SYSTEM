@@ -282,6 +282,7 @@ export const api = {
     request<{ bell: BellStatus }>('/api/bell/activate', { method: 'POST', body: JSON.stringify({ timetableId, version }) }),
   syncBellDevice: (body: Record<string, unknown>) =>
     request<{ bell: BellStatus }>('/api/bell/sync', { method: 'POST', body: JSON.stringify(body) }),
+  getServerInfo: () => request<{ ok: boolean; apiBaseUrl: string; appBaseUrl: string; selfOrigins: string[] }>('/api/health'),
   getDeviceStatus: () => request<DeviceStatus>('/api/device/status'),
   saveDeviceEndpoint: (endpointUrl: string, endpointEnabled: boolean) =>
     request<{ device: DeviceStatus }>('/api/device/endpoint', { method: 'PUT', body: JSON.stringify({ endpointUrl, endpointEnabled }) }),
