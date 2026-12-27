@@ -1,11 +1,42 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { store } from './store.js';
 import { BELL_TIMEZONE, getBellStatus } from './bellService.js';
+<<<<<<< HEAD
 import { postJsonToEndpoint, resolvePublicEndpoint } from './endpointSecurity.js';
+=======
+import { lookup } from 'node:dns/promises';
+import net from 'node:net';
+import { env } from '../config/env.js';
+>>>>>>> origin/main
 
 const DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const ONLINE_WINDOW_MS = 120000;
 const COMMANDS = new Set(['ring', 'on', 'off', 'stop']);
+<<<<<<< HEAD
+=======
+const ENDPOINT_EXAMPLE = 'https://bell.example.com/command';
+const endpointError = (reason) => ({
+  status: 400,
+  error: `${reason} Use a public http:// or https:// address such as ${ENDPOINT_EXAMPLE}. Private, loopback, and link-local addresses are blocked to protect the server.`,
+});
+
+function isBlockedIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224; // multicast + reserved
+  }
+  const v = ip.toLowerCase().replace(/^\[|\]$/g, '');
+  return v === '::' || v === '::1' ||
+    v.startsWith('fc') || v.startsWith('fd') || // unique local
+    /^fe[89ab]/.test(v) ||                      // link-local fe80::/10
+    v.startsWith('ff');                         // multicast
+}
+>>>>>>> origin/main
 
 export function eventKey(event) {
   return `${event.day}|${event.startTime}|${event.type}|${event.title}`;
@@ -34,17 +65,37 @@ export async function pushToEndpoint(state, payload) {
   if (!state.device.endpointEnabled || !url) return { sent: false, reason: 'no_endpoint', ok: false };
   const started = Date.now();
   try {
+<<<<<<< HEAD
     const target = await resolvePublicEndpoint(url);
     const res = await postJsonToEndpoint(target, {
       'content-type': 'application/json',
       'x-device-key': String(state.device.deviceKey || ''),
     }, JSON.stringify({ ...payload, tenantId: state.tenantId, deviceId: state.device.deviceId, timezone: BELL_TIMEZONE }));
+=======
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/json', 'x-device-key': String(state.device.deviceKey || '') },
+      body: JSON.stringify({ ...payload, tenantId: state.tenantId, deviceId: state.device.deviceId, timezone: BELL_TIMEZONE }),
+      signal: AbortSignal.timeout(5000),
+    });
+>>>>>>> origin/main
     const result = { sent: true, ok: res.ok, status: res.status, latencyMs: Date.now() - started };
     await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: result.ok ? 'ok' : `http_${res.status}` } });
     return result;
   } catch (error) {
+<<<<<<< HEAD
     const result = { sent: true, ok: false, error: 'Endpoint request failed', latencyMs: Date.now() - started };
     await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: 'failed', lastError: result.error } });
+=======
+    const result = {
+      sent: true,
+      ok: false,
+      error: `Could not reach the endpoint. Check that the URL is correct and the device is online (expected ${ENDPOINT_EXAMPLE}).`,
+      latencyMs: Date.now() - started,
+    };
+    await store.saveBellState(state.tenantId, { device: { lastPushAt: new Date().toISOString(), lastPushStatus: 'failed', lastError: error instanceof Error ? error.message : String(error) } });
+>>>>>>> origin/main
     return result;
   }
 }
@@ -81,15 +132,84 @@ export async function getDeviceStatus(tenantId, now = new Date()) {
   };
 }
 
+<<<<<<< HEAD
+=======
+export function selfOrigins(extra = []) {
+  const candidates = [
+    env.appBaseUrl,
+    env.apiBaseUrl,
+    ...env.corsOrigins,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '',
+    ...extra,
+  ];
+  const origins = new Set();
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const value = String(candidate).trim();
+      const parsed = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+      origins.add(parsed.origin.toLowerCase());
+    } catch {
+      continue;
+    }
+  }
+  return [...origins];
+}
+
+export function selfHostnames() {
+  const hosts = new Set(['localhost']);
+  for (const origin of selfOrigins()) {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (host) hosts.add(host);
+  }
+  return hosts;
+}
+
+>>>>>>> origin/main
 export async function saveDeviceEndpoint(tenantId, body, actor) {
   const rawUrl = String(body?.endpointUrl || '').trim();
   let endpointUrl = '';
   if (rawUrl) {
     try {
+<<<<<<< HEAD
       const target = await resolvePublicEndpoint(rawUrl);
       endpointUrl = target.url.toString();
     } catch {
       return { status: 422, error: 'Endpoint must be a valid HTTP(S) URL resolving only to public IP addresses' };
+=======
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return endpointError('Only http:// and https:// URLs are allowed.');
+      if (parsed.username || parsed.password) return endpointError('Do not include a username or password in the URL.');
+      if (parsed.hash || parsed.search) return endpointError('Do not include query parameters or a #fragment in the URL.');
+      if (parsed.port && ![80, 443].includes(Number(parsed.port))) return endpointError('Use the default port (80 for http, 443 for https) with no custom port.');
+
+      const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+
+      if (selfOrigins().includes(parsed.origin.toLowerCase()) || selfHostnames().has(host)) {
+        return endpointError('That address is the Smart Bell server itself.');
+      }
+
+      if (net.isIP(host)) {
+        if (isBlockedIp(host)) {
+          return endpointError('That IP is a private, loopback, link-local, or reserved address.');
+        }
+      } else {
+        let addresses;
+        try {
+          addresses = await lookup(host, { all: true });
+        } catch {
+          return endpointError('The hostname could not be resolved. Check the domain name and try again.');
+        }
+        if (!addresses.length || addresses.some((addr) => isBlockedIp(addr.address))) {
+          return endpointError('The hostname resolves to a private or loopback address.');
+        }
+      }
+      endpointUrl = parsed.toString();
+    } catch {
+      return endpointError('Enter a valid URL.');
+>>>>>>> origin/main
     }
   }
   const state = await ensureDeviceKey(tenantId);

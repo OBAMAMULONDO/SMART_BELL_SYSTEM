@@ -1,6 +1,19 @@
 import dotenv from 'dotenv';
+import fs from 'node:fs';
+import path from 'node:path';
 
-dotenv.config();
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProd = nodeEnv === 'production';
+const prodEnvPath = path.resolve(process.cwd(), '.env.production');
+
+dotenv.config(isProd && fs.existsSync(prodEnvPath) ? { path: prodEnvPath } : undefined);
+const sessionSecret = process.env.SESSION_SECRET || (isProd ? '' : 'dev-session-secret-change-me');
+const authPayloadSecret = process.env.AUTH_PAYLOAD_SECRET || (isProd ? '' : 'dev-auth-payload-secret-change-me');
+
+if (isProd) {
+  const weak = [sessionSecret, authPayloadSecret].some((v) => !v || v.length < 32 || /change-me|dev-|default/i.test(v));
+  if (weak) throw new Error('SESSION_SECRET and AUTH_PAYLOAD_SECRET must be set to strong values in production');
+}
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';

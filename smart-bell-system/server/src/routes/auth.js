@@ -1,5 +1,8 @@
 import { Router } from 'express';
+<<<<<<< HEAD
 import { randomBytes } from 'node:crypto';
+=======
+>>>>>>> origin/main
 import { env } from '../config/env.js';
 import { posthog } from '../config/posthog.js';
 import {
@@ -81,6 +84,7 @@ function oauthConfig(provider) {
 }
 
 const stateStore = new Map();
+<<<<<<< HEAD
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
 function stateCookieName(state) {
@@ -96,6 +100,9 @@ function stateCookieOptions(provider) {
   };
 }
 
+=======
+
+>>>>>>> origin/main
 function identifyUser(bundle) {
   if (!posthog || !bundle?.claims?.sub) return;
   posthog.identify({
@@ -206,6 +213,10 @@ authRouter.get('/auth/:provider/callback', async (req, res) => {
     identifyUser(bundle);
     await auditAuth(req, saved, 'user_logged_in', bundle.session._id, { provider });
     posthog?.capture({ distinctId: bundle.claims.sub, event: 'user_logged_in', properties: { provider } });
+<<<<<<< HEAD
+=======
+    stateStore.delete(String(state));
+>>>>>>> origin/main
     return res.redirect(new URL(next, env.appBaseUrl).toString());
   } catch (e) {
     return res.redirect(`${env.appBaseUrl}/login?error=${encodeURIComponent(e.message || 'oauth_failed')}`);

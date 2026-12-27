@@ -9,9 +9,13 @@
     "smoke": "node src/smoke.js",
     "test:scheduling": "node src/scheduling.test.js",
     "test:versioning": "node src/versioning.test.js",
+<<<<<<< HEAD
     "test:auth": "node src/auth.test.js",
     "test:device-security": "node src/device-security.test.js",
     "test:oauth-state": "node src/oauth-state.test.js"
+=======
+    "test:auth": "node src/auth.test.js"
+>>>>>>> origin/main
   },
   "dependencies": {
     "cors": "^2.8.5",

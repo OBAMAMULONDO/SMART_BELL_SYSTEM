@@ -15,6 +15,10 @@ import { schedulingRouter } from './routes/scheduling.js';
 import { versioningRouter } from './routes/versioning.js';
 import { reportsRouter } from './routes/reports.js';
 import { deviceRouter, esp32Router } from './routes/deviceRoutes.js';
+<<<<<<< HEAD
+=======
+import { selfOrigins } from './services/deviceService.js';
+>>>>>>> origin/main
 import { onboardingRouter } from './routes/onboarding.js';
 import { requireCsrf } from './middleware/auth.js';
 import { applySecurity, blockSensitiveStatic, errorHandler, notFoundHandler, readLimiter, writeLimiter } from './middleware/security.js';
@@ -60,7 +64,14 @@ export async function createApp() {
   const dbMode = await connectDb().catch(() => 'memory');
   app.locals.dbMode = dbMode;
 
+<<<<<<< HEAD
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+=======
+  app.get('/api/health', (req, res) => {
+    const requestOrigin = `${req.protocol}://${req.get('host')}`;
+    res.json({ ok: true, apiBaseUrl: env.apiBaseUrl, appBaseUrl: env.appBaseUrl, selfOrigins: selfOrigins([requestOrigin]) });
+  });
+>>>>>>> origin/main
   app.use('/api/esp32', esp32Router);
   app.use('/api', authRouter);
   app.use('/api', statusRouter);
@@ -80,6 +91,12 @@ export async function createApp() {
 
   app.use(errorHandler);
   return app;
+}
+
+let appPromise;
+export default function handler(req, res, next) {
+  if (!appPromise) appPromise = createApp();
+  return appPromise.then((app) => app(req, res, next));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
