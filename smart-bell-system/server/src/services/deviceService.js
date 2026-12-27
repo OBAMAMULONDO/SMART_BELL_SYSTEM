@@ -111,6 +111,18 @@ export async function getDeviceStatus(tenantId, now = new Date()) {
   };
 }
 
+async function getDomainIp(domain) {
+  try {
+
+    const result = await dns.lookup(domain, { all: true });
+    return result;
+    
+    
+  } catch (error) {
+    return false
+  }
+}
+
 export async function saveDeviceEndpoint(tenantId, body, actor) {
   const rawUrl = String(body?.endpointUrl || '').trim();
   let endpointUrl = '';
@@ -121,6 +133,11 @@ export async function saveDeviceEndpoint(tenantId, body, actor) {
       if (parsed.username || parsed.password) return endpointError('Do not include a username or password in the URL.');
       if (parsed.hash || parsed.search) return endpointError('Do not include query parameters or a #fragment in the URL.');
       if (parsed.port && ![80, 443].includes(Number(parsed.port))) return endpointError('Use the default port (80 for http, 443 for https) with no custom port.');
+
+      const currentHost = window.location.hostname;
+      const currentHostIp = getDomainIp(currentHost);
+
+      if(currentHost === rawUrl || currentHostIp){}
 
       const host = parsed.hostname.replace(/^\[|\]$/g, '');
 
