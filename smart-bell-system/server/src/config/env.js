@@ -15,6 +15,16 @@ if (isProd) {
   if (weak) throw new Error('SESSION_SECRET and AUTH_PAYLOAD_SECRET must be set to strong values in production');
 }
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProd = nodeEnv === 'production';
+const sessionSecret = process.env.SESSION_SECRET || (isProd ? '' : 'dev-session-secret-change-me');
+const authPayloadSecret = process.env.AUTH_PAYLOAD_SECRET || (isProd ? '' : 'dev-auth-payload-secret-change-me');
+
+if (isProd) {
+  const weak = [sessionSecret, authPayloadSecret].some((v) => !v || v.length < 32 || /change-me|dev-|default/i.test(v));
+  if (weak) throw new Error('SESSION_SECRET and AUTH_PAYLOAD_SECRET must be set to strong values in production');
+}
+
 export const env = {
   port: Number(process.env.PORT || 4000),
   mongoUri: process.env.MONGODB_URI || '',

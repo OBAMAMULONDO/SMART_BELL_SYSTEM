@@ -19,11 +19,19 @@ jobs:
     name: Verify branch
     runs-on: ubuntu-latest
     steps:
+<<<<<<< HEAD
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+=======
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
+>>>>>>> origin/main
         with:
           node-version: '22'
           cache: npm
@@ -55,6 +63,11 @@ jobs:
           npm run test:scheduling
           npm run test:versioning
           npm run test:auth
+<<<<<<< HEAD
+          npm run test:device-security
+          npm run test:oauth-state
+        working-directory: smart-bell-system/server
+=======
         working-directory: smart-bell-system/server
 
   merge-to-main:
@@ -123,3 +136,4 @@ jobs:
           fi
           git merge --no-ff --no-edit staging -m "ci: promote verified staging to main"
           git push origin main
+>>>>>>> origin/main
