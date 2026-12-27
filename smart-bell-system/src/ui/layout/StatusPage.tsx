@@ -17,12 +17,34 @@ function fmt(value: unknown) {
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString()
 }
 
+function isSelfEndpointUrl(input: string, selfOrigins: string[]): boolean {
+  const value = input.trim().replace(/\/+$/, '').toLowerCase()
+  if (!value) return false
+  const origins = [...selfOrigins, window.location.origin]
+    .map((origin) => origin.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean)
+  if (origins.includes(value)) return true
+  try {
+    const parsed = new URL(value)
+    return origins.some((origin) => {
+      try { return new URL(origin).hostname === parsed.hostname } catch { return false }
+    })
+  } catch {
+    return false
+  }
+}
+
 export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, onGoSchedule }: Props) {
   const [endpointDraft, setEndpointDraft] = useState<string | null>(null)
   const [enabledDraft, setEnabledDraft] = useState<boolean | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [selfOrigins, setSelfOrigins] = useState<string[]>([])
+
+  useEffect(() => {
+    api.getServerInfo().then((info) => setSelfOrigins(info.selfOrigins || [])).catch(() => {})
+  }, [])
 
   const refresh = useCallback(async () => {
     const res = await api.getDeviceStatus()
@@ -46,8 +68,11 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
   const data = deviceStatus
   const endpointUrl = endpointDraft ?? data?.endpointUrl ?? ''
   const endpointEnabled = enabledDraft ?? !!data?.endpointEnabled
+  const endpointSelfMatch = isSelfEndpointUrl(endpointUrl, selfOrigins)
+  const selfEndpointError = 'That address is this Smart Bell server itself. Enter a separate public ESP32 endpoint URL.'
 
   const saveEndpoint = () => void run('save', async () => {
+    if (endpointSelfMatch) { setError(selfEndpointError); return }
     const res = await api.saveDeviceEndpoint(endpointUrl.trim(), endpointEnabled)
     onDeviceStatusChange(res.device)
     setEndpointDraft(null)
@@ -56,6 +81,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
   })
 
   const testEndpoint = () => void run('test', async () => {
+    if (endpointSelfMatch) { setError(selfEndpointError); return }
     const res = await api.testDeviceEndpoint()
     onDeviceStatusChange(res.device)
     setFeedback(res.push.ok ? `ESP32 endpoint reachable (${res.push.latencyMs ?? 0} ms).` : `ESP32 endpoint unreachable: ${res.push.error || res.push.reason || res.push.status || 'failed'}`)
@@ -166,8 +192,8 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
           <label className="col" style={{ flex: '1 1 320px', gap: 6 }}>
             <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>Endpoint URL (http:// or https://)</span>
             <input className="input" type="url" aria-label="ESP32 endpoint URL" placeholder="https://bell.example.com/command" value={endpointUrl} onChange={(e) => setEndpointDraft(e.target.value)} />
-            <small style={{ color: 'var(--text-muted, #6b7280)', fontSize: '0.78rem' }}>
-              Use a public http(s) URL with no username/password, query, fragment, or custom port — for example <code>https://bell.example.com/command</code>. Private and loopback addresses are blocked for security.
+            <small style={{ color: endpointSelfMatch ? 'var(--danger, #dc2626)' : 'var(--text-muted, #6b7280)', fontSize: '0.78rem' }}>
+              {endpointSelfMatch ? selfEndpointError : <>Use a public http(s) URL with no username/password, query, fragment, or custom port — for example <code>https://bell.example.com/command</code>. Private, loopback, and this server&apos;s own address are blocked for security.</>}
             </small>
           </label>
           <label className="row" style={{ gap: 8, alignItems: 'center', paddingBottom: 10 }}>
