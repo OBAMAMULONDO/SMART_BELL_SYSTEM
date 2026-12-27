@@ -112,25 +112,35 @@ export async function getDeviceStatus(tenantId, now = new Date()) {
   };
 }
 
-function selfHostnames() {
+export function selfOrigins(extra = []) {
   const candidates = [
     env.appBaseUrl,
     env.apiBaseUrl,
     ...env.corsOrigins,
-    process.env.VERCEL_URL,
-    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '',
+    ...extra,
   ];
-  const hosts = new Set(['localhost']);
+  const origins = new Set();
   for (const candidate of candidates) {
     if (!candidate) continue;
     try {
       const value = String(candidate).trim();
       const parsed = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
-      const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-      if (host) hosts.add(host);
+      origins.add(parsed.origin.toLowerCase());
     } catch {
       continue;
     }
+  }
+  return [...origins];
+}
+
+export function selfHostnames() {
+  const hosts = new Set(['localhost']);
+  for (const origin of selfOrigins()) {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (host) hosts.add(host);
   }
   return hosts;
 }
@@ -148,8 +158,8 @@ export async function saveDeviceEndpoint(tenantId, body, actor) {
 
       const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
 
-      if (selfHostnames().has(host)) {
-        return endpointError('That address points to this application itself.');
+      if (selfOrigins().includes(parsed.origin.toLowerCase()) || selfHostnames().has(host)) {
+        return endpointError('That address is the Smart Bell server itself.');
       }
 
       if (net.isIP(host)) {
