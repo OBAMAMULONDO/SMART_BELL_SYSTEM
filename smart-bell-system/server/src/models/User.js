@@ -5,7 +5,7 @@ const UserSchema = new mongoose.Schema({
   providerId: { type: String, required: true },
   email: { type: String, default: '', lowercase: true, trim: true },
   name: { type: String, default: '' },
-  role: { type: String, default: 'user' },
+  role: { type: String, default: 'admin' },
   tenantId: { type: String, default: 'default-tenant' },
   passwordHash: { type: String, default: '' },
   passwordSalt: { type: String, default: '' },

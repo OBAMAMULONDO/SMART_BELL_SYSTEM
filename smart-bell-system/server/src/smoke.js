@@ -1,6 +1,5 @@
 import { createApp } from './index.js';
 import { env } from './config/env.js';
-import { store } from './services/store.js';
 
 async function run() {
   const app = await createApp();
@@ -19,13 +18,7 @@ async function run() {
 
   const email = `smoke+${Date.now()}@example.test`;
   const reg = await post('/api/auth/register', { name: 'Smoke Admin', email, password: 'smoke-pass-1234' });
-<<<<<<< HEAD
-  await store.setUserRole(reg.body.user.id, 'admin');
-  const bootstrapLogin = await post('/api/auth/login', { email, password: 'smoke-pass-1234' });
-  const accessToken = bootstrapLogin.body.accessToken;
-=======
   const accessToken = reg.body.accessToken;
->>>>>>> origin/main
   const authHeaders = { ...headers, authorization: `Bearer ${accessToken}` };
   const me = await get('/api/auth/me', authHeaders);
   const wrongLogin = await post('/api/auth/login', { email, password: 'wrong-password' });

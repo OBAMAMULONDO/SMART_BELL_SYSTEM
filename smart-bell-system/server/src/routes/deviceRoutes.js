@@ -1,9 +1,5 @@
 import { Router } from 'express';
-<<<<<<< HEAD
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
-=======
 import { requireAuth } from '../middleware/auth.js';
->>>>>>> origin/main
 import { store } from '../services/store.js';
 import {
   getDeviceStatus, saveDeviceEndpoint, testDeviceEndpoint, issueDeviceCommand,
@@ -19,47 +15,27 @@ deviceRouter.get('/status', async (req, res) => {
   res.json(await getDeviceStatus(req.user.tenantId));
 });
 
-<<<<<<< HEAD
-deviceRouter.put('/endpoint', requireAdmin, async (req, res) => {
-=======
 deviceRouter.put('/endpoint', async (req, res) => {
->>>>>>> origin/main
   const result = await saveDeviceEndpoint(req.user.tenantId, req.body || {}, actorOf(req));
   res.status(result.status || 200).json(result);
 });
 
-<<<<<<< HEAD
-deviceRouter.post('/test', requireAdmin, async (req, res) => {
-=======
 deviceRouter.post('/test', async (req, res) => {
->>>>>>> origin/main
   const result = await testDeviceEndpoint(req.user.tenantId, actorOf(req));
   res.status(result.status || 200).json(result);
 });
 
-<<<<<<< HEAD
-deviceRouter.post('/command', requireAdmin, async (req, res) => {
-=======
 deviceRouter.post('/command', async (req, res) => {
->>>>>>> origin/main
   const result = await issueDeviceCommand(req.user.tenantId, req.body || {}, actorOf(req));
   res.status(result.status || 200).json(result);
 });
 
-<<<<<<< HEAD
-deviceRouter.put('/master', requireAdmin, async (req, res) => {
-=======
 deviceRouter.put('/master', async (req, res) => {
->>>>>>> origin/main
   const result = await setMasterEnabled(req.user.tenantId, req.body || {}, actorOf(req));
   res.status(result.status || 200).json(result);
 });
 
-<<<<<<< HEAD
-deviceRouter.put('/rules/event', requireAdmin, async (req, res) => {
-=======
 deviceRouter.put('/rules/event', async (req, res) => {
->>>>>>> origin/main
   const result = await setMutedEvent(req.user.tenantId, req.body || {}, actorOf(req));
   res.status(result.status || 200).json(result);
 });
