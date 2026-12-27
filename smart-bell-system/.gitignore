@@ -26,8 +26,10 @@ dist-ssr
 # Environment / secrets
 .env
 .env.*
+.env.production
 !.env.example
 !.env.sample
 server/.env
 server/.env.*
+server/.env.production
 !server/.env.example

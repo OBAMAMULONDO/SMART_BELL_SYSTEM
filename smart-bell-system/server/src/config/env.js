@@ -1,9 +1,12 @@
 import dotenv from 'dotenv';
-
-dotenv.config();
+import fs from 'node:fs';
+import path from 'node:path';
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';
+const prodEnvPath = path.resolve(process.cwd(), '.env.production');
+
+dotenv.config(isProd && fs.existsSync(prodEnvPath) ? { path: prodEnvPath } : undefined);
 const sessionSecret = process.env.SESSION_SECRET || (isProd ? '' : 'dev-session-secret-change-me');
 const authPayloadSecret = process.env.AUTH_PAYLOAD_SECRET || (isProd ? '' : 'dev-auth-payload-secret-change-me');
 
