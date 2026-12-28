@@ -94,8 +94,9 @@ export function setAuthCookies(res, refreshToken, csrfToken) {
 }
 
 export function clearAuthCookies(res) {
-  res.clearCookie(REFRESH_COOKIE, { path: '/' });
-  res.clearCookie(CSRF_COOKIE, { path: '/' });
+  const secure = env.nodeEnv === 'production';
+  res.clearCookie(REFRESH_COOKIE, { httpOnly: true, sameSite: 'lax', secure, path: '/' });
+  res.clearCookie(CSRF_COOKIE, { httpOnly: false, sameSite: 'lax', secure, path: '/' });
 }
 
 function cookieSafeEqual(a, b) {
