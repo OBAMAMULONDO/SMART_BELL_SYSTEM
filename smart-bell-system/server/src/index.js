@@ -58,12 +58,12 @@ export async function createApp() {
   // requireAuth then overrides the distinct id with the authenticated user's id.
   if (posthog) setupExpressRequestContext(posthog, app);
 
-  const dbMode = await connectDb().catch(() => 'memory');
+  const dbMode = await connectDb();
   app.locals.dbMode = dbMode;
 
   app.get('/api/health', (req, res) => {
     const requestOrigin = `${req.protocol}://${req.get('host')}`;
-    res.json({ ok: true, apiBaseUrl: env.apiBaseUrl, appBaseUrl: env.appBaseUrl, selfOrigins: selfOrigins([requestOrigin]) });
+    res.json({ ok: true, dbMode, apiBaseUrl: env.apiBaseUrl, appBaseUrl: env.appBaseUrl, selfOrigins: selfOrigins([requestOrigin]) });
   });
   app.use('/api/esp32', esp32Router);
   app.use('/api', authRouter);

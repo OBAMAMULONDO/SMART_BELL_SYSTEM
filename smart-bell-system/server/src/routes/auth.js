@@ -11,6 +11,16 @@ import { hashPassword, verifyPassword } from '../utils/password.js';
 
 export const authRouter = Router();
 
+authRouter.use((req, res, next) => {
+  if (env.isProd && store.mode() !== 'mongo') {
+    return res.status(503).json({
+      error: 'Authentication storage is unavailable. Configure MONGODB_URI on Vercel and redeploy.',
+      code: 'auth_storage_unavailable',
+    });
+  }
+  return next();
+});
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const failures = new Map();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
