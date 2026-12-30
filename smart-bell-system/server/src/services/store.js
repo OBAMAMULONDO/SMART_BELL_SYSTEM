@@ -420,15 +420,26 @@ export const store = {
     }
     return mem.bellStates.find((b) => b.device?.deviceKey === deviceKey)?.tenantId || null;
   },
+  async listBellStateTenantIds() {
+    if (dbMode === 'mongo') {
+      const docs = await BellState.find({}, { tenantId: 1 }).lean();
+      return docs.map((d) => d.tenantId).filter(Boolean);
+    }
+    return mem.bellStates.map((b) => b.tenantId).filter(Boolean);
+  },
   async recordAudit(entry) {
     const value = { actor: 'system', actorId: '', entityType: '', entityId: '', before: null, after: null, detail: {}, ...entry, createdAt: new Date().toISOString() };
     if (dbMode === 'mongo') return AuditEvent.create({ ...value, createdAt: new Date(value.createdAt) }).then((d) => d.toObject());
     mem.auditEvents.push(value);
     return value;
   },
-  async listAuditEvents(tenantId, filter = {}, limit = 100) {
-    if (dbMode === 'mongo') return AuditEvent.find({ tenantId, ...filter }).sort({ createdAt: -1 }).limit(limit).lean();
+  async listAuditEvents(tenantId, filter = {}, limit = 100, since = '') {
+    if (dbMode === 'mongo') {
+      return AuditEvent.find({ tenantId, ...filter, ...(since ? { createdAt: { $gte: new Date(since) } } : {}) })
+        .sort({ createdAt: -1 }).limit(limit).lean();
+    }
     return mem.auditEvents.filter((a) => a.tenantId === tenantId
+      && (!since || String(a.createdAt) >= since)
       && (!filter.entityType || a.entityType === filter.entityType)
       && (!filter.entityId || a.entityId === filter.entityId)
       && (!filter.action || a.action === filter.action))

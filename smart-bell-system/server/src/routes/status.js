@@ -15,10 +15,10 @@ statusRouter.get('/status', requireAuth, async (req, res) => {
           return [...new Set((bell.schedule.days[key] || []).filter((e) => e.enabled && !device.mutedEvents.includes(`${key}|${e.startTime}|${e.type}|${e.title}`)).map((e) => e.startTime))].sort();
         })(),
       }
-    : await getTodayBells(req.user.tenantId);
+    : { times: [] };
   const now = new Date();
   const hhmm = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Kigali' });
-  const next = device.masterEnabled ? (today.times.find((t) => t >= hhmm) || today.times[0] || null) : null;
+  const next = bell.schedule && device.masterEnabled ? (today.times.find((t) => t >= hhmm) || today.times[0] || null) : null;
   res.json({
     controllerId: device.device.deviceId,
     firmwareVersion: device.device.firmwareVersion,

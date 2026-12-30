@@ -7,7 +7,7 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "smoke": "node src/smoke.js",
-    "test:scheduling": "node src/scheduling.test.js",
+    "test:scheduling": "node src/scheduling.test.js && node src/bellDispatch.test.js",
     "test:versioning": "node src/versioning.test.js",
     "test:auth": "node src/auth.test.js"
   },

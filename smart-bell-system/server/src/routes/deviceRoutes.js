@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { store } from '../services/store.js';
@@ -18,6 +19,12 @@ deviceRouter.get('/status', async (req, res) => {
 deviceRouter.put('/endpoint', async (req, res) => {
   const result = await saveDeviceEndpoint(req.user.tenantId, req.body || {}, actorOf(req));
   res.status(result.status || 200).json(result);
+});
+
+deviceRouter.post('/dispatch-due', async (req, res) => {
+  const { dispatchDueBells } = await import('../services/bellScheduler.js');
+  const result = await dispatchDueBells();
+  res.json(result);
 });
 
 deviceRouter.post('/test', async (req, res) => {
@@ -59,4 +66,23 @@ esp32Router.post('/ack', async (req, res) => {
 
 esp32Router.post('/heartbeat', async (req, res) => {
   res.json(await deviceHeartbeat(req.tenantId, req.body || {}));
+});
+
+
+export const cronDispatchRouter = Router();
+cronDispatchRouter.all('/dispatch-due', async (req, res) => {
+  const secret = String(process.env.CRON_SECRET || '');
+  const auth = String(req.get('authorization') || '');
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const provided = String(req.get('x-cron-secret') || bearer || '');
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  if (!secret || !provided || a.length !== b.length || !timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const { dispatchDueBells, leadSeconds } = await import('../services/bellScheduler.js');
+  const minLeadSeconds = leadSeconds(process.env.BELL_CRON_MIN_LEAD_SECONDS, 30);
+  const maxLeadSeconds = Math.max(minLeadSeconds, leadSeconds(process.env.BELL_CRON_MAX_LEAD_SECONDS, 120));
+  const result = await dispatchDueBells(new Date(), { minLeadSeconds, maxLeadSeconds });
+  res.json(result);
 });

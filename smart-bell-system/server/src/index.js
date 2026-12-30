@@ -14,7 +14,8 @@ import { timetableRouter } from './routes/timetables.js';
 import { schedulingRouter } from './routes/scheduling.js';
 import { versioningRouter } from './routes/versioning.js';
 import { reportsRouter } from './routes/reports.js';
-import { deviceRouter, esp32Router } from './routes/deviceRoutes.js';
+import { deviceRouter, esp32Router, cronDispatchRouter } from './routes/deviceRoutes.js';
+import { startBellScheduler } from './services/bellScheduler.js';
 import { selfOrigins } from './services/deviceService.js';
 import { onboardingRouter } from './routes/onboarding.js';
 import { requireCsrf } from './middleware/auth.js';
@@ -66,6 +67,7 @@ export async function createApp() {
     res.json({ ok: true, dbMode, apiBaseUrl: env.apiBaseUrl, appBaseUrl: env.appBaseUrl, selfOrigins: selfOrigins([requestOrigin]) });
   });
   app.use('/api/esp32', esp32Router);
+  app.use('/api/cron', cronDispatchRouter);
   app.use('/api', authRouter);
   app.use('/api', statusRouter);
   app.use('/api', scheduleRouter);
@@ -94,6 +96,7 @@ export default function handler(req, res, next) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const app = await createApp();
+  if (!process.env.VERCEL) startBellScheduler(10000);
   const server = app.listen(env.port, () => {
     console.log(`smart-bell-server listening on :${env.port} (db=${app.locals.dbMode})`);
     appLogger.info('smart-bell-server started', { port: env.port, db_mode: app.locals.dbMode });
