@@ -1,5 +1,5 @@
 import { store } from './store.js';
-import { BELL_TIMEZONE, getBellStatus } from './bellService.js';
+import { getBellStatus, kigaliDayStartIso, kigaliParts } from './bellService.js';
 import { eventKey, pushToEndpoint } from './deviceService.js';
 import { rememberDispatchedEvents } from './bellRuntimeCache.js';
 
@@ -15,35 +15,6 @@ const LEAD_SECONDS = leadSeconds(process.env.BELL_DISPATCH_LEAD_SECONDS, 30);
 const LOCAL_MIN_LEAD_SECONDS = -30;
 const lastFired = new Map();
 const inFlight = new Map();
-
-function kigaliParts(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: BELL_TIMEZONE,
-    weekday: 'long',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).formatToParts(date);
-  const get = (type) => parts.find((p) => p.type === type)?.value || '';
-  const weekday = get('weekday').toLowerCase();
-  const dateKey = `${get('year')}-${get('month')}-${get('day')}`;
-  const hour = Number(get('hour'));
-  const minute = Number(get('minute'));
-  const second = Number(get('second'));
-  return {
-    weekday,
-    dateKey,
-    hour,
-    minute,
-    second,
-    hhmm: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-    nowSeconds: hour * 3600 + minute * 60 + second,
-  };
-}
 
 function pruneLastFired(currentDateKey) {
   for (const [key, dateKey] of lastFired) {
@@ -84,7 +55,7 @@ function dueEvents(status, now, minLeadSeconds, maxLeadSeconds) {
 }
 
 async function dispatchedEventKeys(tenantId, dateKey) {
-  const dayStart = new Date(`${dateKey}T00:00:00+02:00`).toISOString();
+  const dayStart = kigaliDayStartIso(dateKey);
   const events = await store.listAuditEvents(tenantId, { action: 'scheduled_bell_dispatched' }, 500, dayStart);
   const keys = new Set();
   for (const entry of events) {

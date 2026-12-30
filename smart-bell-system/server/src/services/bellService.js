@@ -70,14 +70,58 @@ export function generateBellEvents(snapshot) {
   return { ...payload, checksum: checksumFor(payload), conflicts };
 }
 
-function kigaliNow(date = new Date()) {
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: BELL_TIMEZONE, weekday: 'long' }).format(date).toLowerCase();
-  const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: BELL_TIMEZONE, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
-  return { weekday, hhmm };
+export function kigaliParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: BELL_TIMEZONE,
+    weekday: 'long',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type)?.value || '';
+  const hour = Number(get('hour'));
+  const minute = Number(get('minute'));
+  const second = Number(get('second'));
+  return {
+    weekday: get('weekday').toLowerCase(),
+    dateKey: `${get('year')}-${get('month')}-${get('day')}`,
+    hour,
+    minute,
+    second,
+    hhmm: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+    hhmmss: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`,
+    nowSeconds: hour * 3600 + minute * 60 + second,
+  };
+}
+
+export function kigaliDayStartIso(dateKey) {
+  const noonUtc = new Date(`${dateKey}T12:00:00Z`);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: BELL_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(noonUtc);
+  const get = (type) => parts.find((p) => p.type === type)?.value || '';
+  const localAsUtc = Date.UTC(Number(get('year')), Number(get('month')) - 1, Number(get('day')), Number(get('hour')), Number(get('minute')), Number(get('second')));
+  const offsetMs = localAsUtc - noonUtc.getTime();
+  return new Date(Date.parse(`${dateKey}T00:00:00Z`) - offsetMs).toISOString();
+}
+
+export function ringEventKey(event) {
+  return `${event.day}|${event.startTime}|${event.type}|${event.title}`;
 }
 
 export function upcomingBellEvents(days, now = new Date(), limit = 8) {
-  const { weekday, hhmm } = kigaliNow(now);
+  const { weekday, hhmm } = kigaliParts(now);
   const nowMinutes = toMinutes(hhmm) ?? 0;
   const dayOrder = [...DAY_KEYS.slice(DAY_KEYS.indexOf(weekday)), ...DAY_KEYS.slice(0, DAY_KEYS.indexOf(weekday))];
   const result = [];
@@ -93,6 +137,29 @@ export function upcomingBellEvents(days, now = new Date(), limit = 8) {
     dayOffset += 1;
   }
   return result;
+}
+
+export function getNextRing(days, now = new Date(), options = {}) {
+  if (options.masterEnabled === false) return null;
+  const muted = new Set(Array.isArray(options.mutedEvents) ? options.mutedEvents : []);
+  const { weekday, nowSeconds } = kigaliParts(now);
+  const dayOrder = [...DAY_KEYS.slice(DAY_KEYS.indexOf(weekday)), ...DAY_KEYS.slice(0, DAY_KEYS.indexOf(weekday))];
+  for (let dayOffset = 0; dayOffset < dayOrder.length; dayOffset += 1) {
+    const day = dayOrder[dayOffset];
+    const events = (days?.[day] || [])
+      .filter((event) => event && event.enabled !== false)
+      .sort((a, b) => (toMinutes(a.startTime) ?? 0) - (toMinutes(b.startTime) ?? 0) || String(a.type).localeCompare(String(b.type)));
+    for (const event of events) {
+      const mins = toMinutes(event.startTime);
+      if (mins === null) continue;
+      const key = ringEventKey({ ...event, day });
+      if (muted.has(key)) continue;
+      const secondsUntil = dayOffset * 86400 + mins * 60 - nowSeconds;
+      if (dayOffset === 0 && secondsUntil < 0) continue;
+      return { ...event, day, dayOffset, key, secondsUntil };
+    }
+  }
+  return null;
 }
 
 export async function getBellStatus(tenantId, now = new Date()) {

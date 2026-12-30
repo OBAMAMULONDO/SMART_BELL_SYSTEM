@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Bell, BellOff, CheckCircle2, Clock, Copy, ExternalLink, Radio, Send, ShieldCheck, Volume2, Zap } from 'lucide-react'
 import { api, type BellRuleEvent, type DeviceStatus } from '../../lib/api'
-import { minutesUntil } from '../../hooks/useRwandaClock'
+import { formatCountdown, ringDayLabel, secondsUntilRing } from '../../hooks/useRwandaClock'
+
+interface NextRing {
+  startTime: string
+  day: string
+  dayOffset: number
+  secondsUntil: number
+  key: string
+  type?: string
+  title?: string
+}
 
 interface Props {
   status: Record<string, unknown> | null
@@ -119,19 +129,10 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
   }
 
   const hasActiveSchedule = !!data?.active?.timetableId && !!data?.schedule
-  const upcoming = (data?.upcoming || []) as Array<BellRuleEvent & { dayOffset?: number }>
-  const nextFromUpcoming = hasActiveSchedule && data?.masterEnabled
-    ? (upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start') && (e.dayOffset ?? 0) === 0 && e.startTime >= clock.hhmm)
-      || upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start') && (e.dayOffset ?? 0) > 0)
-      || upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start'))
-      || null)
-    : null
-  const nextRing = nextFromUpcoming || (hasActiveSchedule ? data?.nextRing || null : null)
-  const fallbackNext = !nextRing && hasActiveSchedule && data?.masterEnabled && Array.isArray(status?.todayTimes)
-    ? ((status.todayTimes as string[]).find((t) => t >= clock.hhmm) || (status.todayTimes as string[])[0] || null)
-    : null
-  const nextTime = hasActiveSchedule ? (nextRing?.startTime || fallbackNext || (typeof status?.nextBell === 'string' ? status.nextBell : null)) : null
-  const countdown = nextTime ? minutesUntil(nextTime, clock.hhmm) : null
+  const nextRing = (hasActiveSchedule && data?.masterEnabled
+    ? (data?.nextRing || (status?.nextRing as NextRing | null | undefined) || null)
+    : null) as NextRing | null
+  const countdownSeconds = nextRing ? secondsUntilRing(nextRing.startTime, nextRing.dayOffset ?? 0, clock.time) : null
 
   return (
     <>
@@ -153,7 +154,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
       <div className="metrics animate-in" aria-label="Device metrics" data-tour="device-metrics">
         <div className="metric"><span className="metric-label"><Activity size={14} aria-hidden="true" /> CONNECTION</span><strong className="metric-value">{data?.online ? 'Online' : 'Offline'}</strong></div>
         <div className="metric"><span className="metric-label"><Bell size={14} aria-hidden="true" /> ACTIVE TIMETABLE</span><strong className="metric-value">{data?.active?.timetableId ? `${data.active.name || 'Published'} v${data.active.version ?? '—'}` : 'None'}</strong></div>
-        <div className="metric"><span className="metric-label"><Clock size={14} aria-hidden="true" /> NEXT RING</span><strong className="metric-value">{nextTime ? `${nextTime}${countdown != null ? ` (${countdown}m)` : ''}` : 'No schedule'}</strong>{!hasActiveSchedule && <div style={{ marginTop: 6, fontSize: '0.72rem', color: 'var(--color-text-secondary)', display:'grid', gap:6 }}><span>Create a timetable to make the bell ring on your schedule.</span><button type="button" className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '0.72rem', width: 'fit-content' }} onClick={() => { window.location.hash = '#/builder?create=1' }}>Create timetable</button></div>}</div>
+        <div className="metric"><span className="metric-label"><Clock size={14} aria-hidden="true" /> NEXT RING</span><strong className="metric-value">{nextRing ? `${nextRing.startTime} · ${formatCountdown(countdownSeconds ?? 0)}` : 'No schedule'}</strong><div style={{ marginTop: 6, fontSize: '0.72rem', color: 'var(--color-text-secondary)', display: 'grid', gap: 4 }}><span>{nextRing ? `${ringDayLabel(nextRing.day, nextRing.dayOffset ?? 0)}${nextRing.title ? ` · ${nextRing.title}` : ''}` : 'No bell events from an active timetable.'}</span><span>Kigali now: {clock.time} · {clock.date} ({data?.timezone || 'Africa/Kigali'})</span>{!hasActiveSchedule && <><span>Create a timetable to make the bell ring on your schedule.</span><button type="button" className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '0.72rem', width: 'fit-content' }} onClick={() => { window.location.hash = '#/builder?create=1' }}>Create timetable</button></>}</div></div>
         <div className="metric"><span className="metric-label"><ShieldCheck size={14} aria-hidden="true" /> SYNC</span><strong className="metric-value">{data?.synchronized ? 'In sync' : data?.pending ? 'Pending' : 'Awaiting'}</strong></div>
       </div>
 

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { store } from './store.js';
-import { BELL_TIMEZONE, getBellStatus } from './bellService.js';
+import { BELL_TIMEZONE, getBellStatus, getNextRing } from './bellService.js';
 import { lookup } from 'node:dns/promises';
 import net from 'node:net';
 import { env } from '../config/env.js';
@@ -88,9 +88,10 @@ export async function getDeviceStatus(tenantId, now = new Date()) {
     (Array.isArray(list) ? list : []).map((event) => ({ ...event, day, key: eventKey({ ...event, day }), muted: mutedEvents.includes(eventKey({ ...event, day })) })),
   ).sort((a, b) => DAY_KEYS.indexOf(a.day) - DAY_KEYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
   const upcoming = (bell.upcoming || []).map((event) => ({ ...event, key: eventKey(event), muted: mutedEvents.includes(eventKey(event)) }));
-  const nextRing = state.masterEnabled
-    ? upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start')) || null
-    : null;
+  const nextRing = getNextRing(bell.schedule?.days, now, {
+    mutedEvents,
+    masterEnabled: state.masterEnabled !== false,
+  });
   const online = timeWithin(state.device.lastPollAt, ONLINE_WINDOW_MS) || (state.device.lastPushStatus === 'ok' && timeWithin(state.device.lastPushAt, ONLINE_WINDOW_MS));
   return {
     timezone: BELL_TIMEZONE,
