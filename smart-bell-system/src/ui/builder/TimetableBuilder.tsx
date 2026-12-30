@@ -51,7 +51,7 @@ export function TimetableBuilder() {
   const [notice, setNotice] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const [showCreate, setShowCreate] = useState(false)
+  const [showCreate, setShowCreate] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('create') === '1')
   const [createMode, setCreateMode] = useState<TimetableMode>('regular')
   const [showDays, setShowDays] = useState(false)
   const [showPeriodsManager, setShowPeriodsManager] = useState(false)
@@ -84,6 +84,8 @@ export function TimetableBuilder() {
     const id = window.setTimeout(() => setNotice(null), 4000)
     return () => window.clearTimeout(id)
   }, [notice])
+
+
 
   useEffect(() => {
     if (!draft) return

@@ -58,6 +58,13 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
     }
   }, [deviceStatus, refresh])
 
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void refresh().catch(() => {})
+    }, 15000)
+    return () => window.clearInterval(id)
+  }, [refresh])
+
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label)
     setError('')
@@ -111,8 +118,20 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
     try { await navigator.clipboard.writeText(data.deviceKey); setFeedback('Device key copied.') } catch { setError('Could not copy device key.') }
   }
 
-  const nextRing = data?.nextRing || null
-  const countdown = nextRing ? minutesUntil(nextRing.startTime, clock.hhmm) : null
+  const hasActiveSchedule = !!data?.active?.timetableId && !!data?.schedule
+  const upcoming = (data?.upcoming || []) as Array<BellRuleEvent & { dayOffset?: number }>
+  const nextFromUpcoming = hasActiveSchedule && data?.masterEnabled
+    ? (upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start') && (e.dayOffset ?? 0) === 0 && e.startTime >= clock.hhmm)
+      || upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start') && (e.dayOffset ?? 0) > 0)
+      || upcoming.find((e) => !e.muted && (e.type === 'period_start' || e.type === 'break_start'))
+      || null)
+    : null
+  const nextRing = nextFromUpcoming || (hasActiveSchedule ? data?.nextRing || null : null)
+  const fallbackNext = !nextRing && hasActiveSchedule && data?.masterEnabled && Array.isArray(status?.todayTimes)
+    ? ((status.todayTimes as string[]).find((t) => t >= clock.hhmm) || (status.todayTimes as string[])[0] || null)
+    : null
+  const nextTime = hasActiveSchedule ? (nextRing?.startTime || fallbackNext || (typeof status?.nextBell === 'string' ? status.nextBell : null)) : null
+  const countdown = nextTime ? minutesUntil(nextTime, clock.hhmm) : null
 
   return (
     <>
@@ -134,7 +153,7 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
       <div className="metrics animate-in" aria-label="Device metrics" data-tour="device-metrics">
         <div className="metric"><span className="metric-label"><Activity size={14} aria-hidden="true" /> CONNECTION</span><strong className="metric-value">{data?.online ? 'Online' : 'Offline'}</strong></div>
         <div className="metric"><span className="metric-label"><Bell size={14} aria-hidden="true" /> ACTIVE TIMETABLE</span><strong className="metric-value">{data?.active?.timetableId ? `${data.active.name || 'Published'} v${data.active.version ?? '—'}` : 'None'}</strong></div>
-        <div className="metric"><span className="metric-label"><Clock size={14} aria-hidden="true" /> NEXT RING</span><strong className="metric-value">{nextRing ? `${nextRing.startTime}${countdown != null ? ` (${countdown}m)` : ''}` : (status?.nextBell ? String(status.nextBell) : '—')}</strong></div>
+        <div className="metric"><span className="metric-label"><Clock size={14} aria-hidden="true" /> NEXT RING</span><strong className="metric-value">{nextTime ? `${nextTime}${countdown != null ? ` (${countdown}m)` : ''}` : 'No schedule'}</strong>{!hasActiveSchedule && <div style={{ marginTop: 6, fontSize: '0.72rem', color: 'var(--color-text-secondary)', display:'grid', gap:6 }}><span>Create a timetable to make the bell ring on your schedule.</span><button type="button" className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '0.72rem', width: 'fit-content' }} onClick={() => { window.location.hash = '#/builder?create=1' }}>Create timetable</button></div>}</div>
         <div className="metric"><span className="metric-label"><ShieldCheck size={14} aria-hidden="true" /> SYNC</span><strong className="metric-value">{data?.synchronized ? 'In sync' : data?.pending ? 'Pending' : 'Awaiting'}</strong></div>
       </div>
 
@@ -164,15 +183,21 @@ export function StatusPage({ status, deviceStatus, clock, onDeviceStatusChange, 
             </div>
           </div>
         ) : (
-          <div className="banner banner-warning" style={{ marginBlockStart: 14 }}>
-            No published timetable is active on the bell yet. Open Bell Schedule to select and activate one.
+          <div className="banner banner-warning" style={{ marginBlockStart: 14, display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div>
+              <strong>No published timetable is active on the bell yet.</strong>
+              <div style={{ marginTop: 4 }}>Create and publish a timetable to make the bell ring on your schedule.</div>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={() => { window.location.hash = '#/builder?create=1' }}>
+              Create timetable
+            </button>
           </div>
         )}
       </section>
 
       <section className="section animate-in" aria-labelledby="esp32-commands" data-tour="esp32-commands">
         <h2 id="esp32-commands" style={{ marginBottom: 6 }}>Send ESP32 commands</h2>
-        <p className="subtitle" style={{ marginBottom: 14 }}>Commands are pushed to the saved endpoint and also delivered when the ESP32 polls for its next command.</p>
+        <p className="subtitle" style={{ marginBottom: 14 }}>Commands are pushed to the saved endpoint and also delivered when the ESP32 polls for its next command. Scheduled bells auto-POST to this endpoint 30s before each active timetable time to cover network delay (server/cron must be running).</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-primary" disabled={!!busy || !data} onClick={() => command('ring')}><Bell size={15} aria-hidden="true" /> Ring bell (3s)</button>
           <button type="button" className="btn" disabled={!!busy || !data} onClick={() => command('on')}><Volume2 size={15} aria-hidden="true" /> Turn ON</button>

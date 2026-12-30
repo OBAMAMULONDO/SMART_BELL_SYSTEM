@@ -420,6 +420,13 @@ export const store = {
     }
     return mem.bellStates.find((b) => b.device?.deviceKey === deviceKey)?.tenantId || null;
   },
+  async listBellStateTenantIds() {
+    if (dbMode === 'mongo') {
+      const docs = await BellState.find({}, { tenantId: 1 }).lean();
+      return docs.map((d) => d.tenantId).filter(Boolean);
+    }
+    return mem.bellStates.map((b) => b.tenantId).filter(Boolean);
+  },
   async recordAudit(entry) {
     const value = { actor: 'system', actorId: '', entityType: '', entityId: '', before: null, after: null, detail: {}, ...entry, createdAt: new Date().toISOString() };
     if (dbMode === 'mongo') return AuditEvent.create({ ...value, createdAt: new Date(value.createdAt) }).then((d) => d.toObject());

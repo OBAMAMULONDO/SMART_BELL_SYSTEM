@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { store } from './store.js';
 import { calculateTimes } from './timetableEngine.js';
 import { orderedPeriods } from './schedulingEngine.js';
+import { getBellRuntimeCache, rememberBellSchedule } from './bellRuntimeCache.js';
 
 export const BELL_TIMEZONE = 'Africa/Kigali';
 
@@ -98,18 +99,48 @@ export async function getBellStatus(tenantId, now = new Date()) {
   const state = await store.getBellState(tenantId);
   let version = null;
   if (state.active.versionId) version = await store.getVersion(tenantId, state.active.versionId);
-  const schedule = version ? { timetableId: version.timetableId, version: version.version, timezone: BELL_TIMEZONE, days: version.bellEvents?.days || {}, checksum: version.checksum } : null;
+  let schedule = version ? { timetableId: version.timetableId, version: version.version, timezone: BELL_TIMEZONE, days: version.bellEvents?.days || {}, checksum: version.checksum } : null;
+  let active = state.active;
+
+  if (!schedule) {
+    const cache = getBellRuntimeCache(tenantId);
+    if (cache?.schedule) {
+      schedule = cache.schedule;
+      active = cache.active || active;
+    }
+  }
+
+  // If the published timetable record was deleted, clear stale active/cache state.
+  if (state.active.versionId && !version) {
+    active = { timetableId: null, versionId: null, version: null, name: '', checksum: '', activatedAt: null, activatedBy: null };
+    schedule = null;
+    await store.saveBellState(tenantId, { active, device: { pendingChecksum: '', pendingVersion: null, status: 'synced', lastError: 'Active timetable version no longer exists' } });
+  }
+
   const synchronized = Boolean(schedule && state.device.lastSyncChecksum && state.device.lastSyncChecksum === schedule.checksum);
   const pending = Boolean(schedule && state.device.pendingChecksum && state.device.pendingChecksum !== state.device.lastSyncChecksum);
-  return {
-    active: state.active,
+  const upcoming = schedule ? upcomingBellEvents(schedule.days, now) : [];
+
+  const result = {
+    active,
     device: { ...state.device, status: pending ? (state.device.status === 'synced' ? 'pending' : state.device.status) : state.device.status },
     schedule,
     synchronized,
     pending,
-    upcoming: schedule ? upcomingBellEvents(schedule.days, now) : [],
+    upcoming,
     timezone: BELL_TIMEZONE,
   };
+
+  if (schedule) {
+    rememberBellSchedule(tenantId, {
+      active,
+      schedule,
+      upcoming,
+      masterEnabled: state.masterEnabled !== false,
+      mutedEvents: Array.isArray(state.rules?.mutedEvents) ? state.rules.mutedEvents : [],
+    });
+  }
+  return result;
 }
 
 export async function setActiveBellSchedule(tenantId, { timetableId, version }, actor) {

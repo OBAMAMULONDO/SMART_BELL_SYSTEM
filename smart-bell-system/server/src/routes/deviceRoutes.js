@@ -20,6 +20,12 @@ deviceRouter.put('/endpoint', async (req, res) => {
   res.status(result.status || 200).json(result);
 });
 
+deviceRouter.post('/dispatch-due', async (req, res) => {
+  const { dispatchDueBells } = await import('../services/bellScheduler.js');
+  const result = await dispatchDueBells();
+  res.json(result);
+});
+
 deviceRouter.post('/test', async (req, res) => {
   const result = await testDeviceEndpoint(req.user.tenantId, actorOf(req));
   res.status(result.status || 200).json(result);
@@ -59,4 +65,17 @@ esp32Router.post('/ack', async (req, res) => {
 
 esp32Router.post('/heartbeat', async (req, res) => {
   res.json(await deviceHeartbeat(req.tenantId, req.body || {}));
+});
+
+
+export const cronDispatchRouter = Router();
+cronDispatchRouter.all('/dispatch-due', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  const auth = String(req.get('authorization') || '');
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const provided = String(req.get('x-cron-secret') || req.query.secret || bearer || '');
+  if (!secret || provided !== secret) return res.status(401).json({ error: 'Unauthorized' });
+  const { dispatchDueBells } = await import('../services/bellScheduler.js');
+  const result = await dispatchDueBells();
+  res.json(result);
 });
