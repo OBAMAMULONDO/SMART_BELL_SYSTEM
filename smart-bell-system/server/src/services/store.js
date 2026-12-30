@@ -433,9 +433,13 @@ export const store = {
     mem.auditEvents.push(value);
     return value;
   },
-  async listAuditEvents(tenantId, filter = {}, limit = 100) {
-    if (dbMode === 'mongo') return AuditEvent.find({ tenantId, ...filter }).sort({ createdAt: -1 }).limit(limit).lean();
+  async listAuditEvents(tenantId, filter = {}, limit = 100, since = '') {
+    if (dbMode === 'mongo') {
+      return AuditEvent.find({ tenantId, ...filter, ...(since ? { createdAt: { $gte: new Date(since) } } : {}) })
+        .sort({ createdAt: -1 }).limit(limit).lean();
+    }
     return mem.auditEvents.filter((a) => a.tenantId === tenantId
+      && (!since || String(a.createdAt) >= since)
       && (!filter.entityType || a.entityType === filter.entityType)
       && (!filter.entityId || a.entityId === filter.entityId)
       && (!filter.action || a.action === filter.action))

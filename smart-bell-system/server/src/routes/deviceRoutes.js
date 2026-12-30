@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { store } from '../services/store.js';
@@ -70,12 +71,18 @@ esp32Router.post('/heartbeat', async (req, res) => {
 
 export const cronDispatchRouter = Router();
 cronDispatchRouter.all('/dispatch-due', async (req, res) => {
-  const secret = process.env.CRON_SECRET;
+  const secret = String(process.env.CRON_SECRET || '');
   const auth = String(req.get('authorization') || '');
   const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-  const provided = String(req.get('x-cron-secret') || req.query.secret || bearer || '');
-  if (!secret || provided !== secret) return res.status(401).json({ error: 'Unauthorized' });
-  const { dispatchDueBells } = await import('../services/bellScheduler.js');
-  const result = await dispatchDueBells();
+  const provided = String(req.get('x-cron-secret') || bearer || '');
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  if (!secret || !provided || a.length !== b.length || !timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const { dispatchDueBells, leadSeconds } = await import('../services/bellScheduler.js');
+  const minLeadSeconds = leadSeconds(process.env.BELL_CRON_MIN_LEAD_SECONDS, 30);
+  const maxLeadSeconds = Math.max(minLeadSeconds, leadSeconds(process.env.BELL_CRON_MAX_LEAD_SECONDS, 120));
+  const result = await dispatchDueBells(new Date(), { minLeadSeconds, maxLeadSeconds });
   res.json(result);
 });

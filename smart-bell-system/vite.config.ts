@@ -13,6 +13,7 @@ export default defineConfig({
     sourcemap: false,
   },
   server: {
+    allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api': {
         target: 'http://localhost:4000',

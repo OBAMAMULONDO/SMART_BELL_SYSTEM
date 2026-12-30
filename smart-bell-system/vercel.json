@@ -23,11 +23,5 @@
         "service": "app"
       }
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron/dispatch-due",
-      "schedule": "* * * * *"
-    }
   ]
 }

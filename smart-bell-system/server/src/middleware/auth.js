@@ -114,11 +114,12 @@ const CSRF_EXEMPT_PATHS = new Set([
   '/api/auth/github/callback',
   '/api/esp32/ack',
   '/api/esp32/heartbeat',
+  '/api/cron/dispatch-due',
 ]);
 
 export function requireCsrf(req, res, next) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
-  if (CSRF_EXEMPT_PATHS.has(req.path)) return next();
+  if (CSRF_EXEMPT_PATHS.has(req.path.replace(/\/+$/, '') || '/')) return next();
   if (req.headers.authorization) return next();
   if (!cookieSafeEqual(req.headers['x-csrf-token'], req.cookies?.[CSRF_COOKIE])) {
     return res.status(403).json({ error: 'CSRF token missing or invalid' });
