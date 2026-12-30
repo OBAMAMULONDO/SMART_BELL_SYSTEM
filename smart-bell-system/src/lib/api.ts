@@ -466,7 +466,7 @@ export interface DeviceStatus {
   command: DeviceCommand
   events: BellRuleEvent[]
   upcoming: BellRuleEvent[]
-  nextRing: BellRuleEvent | null
+  nextRing: (BellRuleEvent & { day: string; dayOffset: number; secondsUntil: number }) | null
 }
 
 export interface AuditEvent {
